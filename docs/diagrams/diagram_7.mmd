@@ -1,11 +1,12 @@
-flowchart TB
+﻿flowchart TB
     Browser[Browser]
     Frontend[React + TypeScript + Vite static frontend]
     API[Java 17+ Spring Boot REST API]
     Solver[Google OR-Tools Java CP-SAT solver<br/>In the Spring Boot process]
-    Supabase[Supabase PostgreSQL, Auth, and RLS]
+    Spring Boot/MySQL backend[MySQL, Auth, and backend role authorization]
 
     Browser --> Frontend
     Frontend -->|HTTPS JSON via VITE_API_URL| API
     API -->|In-process Java call| Solver
-    Frontend -->|Supabase JS, authenticated and RLS scoped| Supabase
+    Frontend -->|Spring REST API, authenticated and backend role authorization scoped| Spring Boot/MySQL backend
+

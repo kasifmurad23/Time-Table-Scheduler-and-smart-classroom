@@ -1,4 +1,4 @@
-# TS-SC — Architecture Plan
+﻿# TS-SC â€” Architecture Plan
 
 **Project:** Smart Classroom & Timetable Scheduler (TS-SC)
 **Repo:** `MeerAzmaanAli/TS-SC`
@@ -24,21 +24,21 @@ faculty substitution with push notifications.
 ```text
 React + TypeScript frontend (localhost:5173)
         |                         |
-        | Supabase JS              | HTTPS JSON (VITE_API_URL)
+        | Spring REST API              | HTTPS JSON (VITE_API_URL)
         v                         v
-Supabase PostgreSQL       Spring Boot API (localhost:8000)
-Auth, RLS, Realtime       Google OR-Tools Java CP-SAT (in process)
+MySQL       Spring Boot API (localhost:8000)
+Auth, backend role authorization, Realtime       Google OR-Tools Java CP-SAT (in process)
                           Substitution helpers + email dispatch
 ```
 
-The React frontend keeps its existing Supabase data flow. Timetable generation,
+The React frontend keeps its existing Spring Boot/MySQL backend data flow. Timetable generation,
 substitution ranking/resolution, and email dispatch use the Java REST API. The
 CP-SAT solver runs inside the Spring Boot process; the application has no
 Python solver runtime or solver URL.
 
 ## 3. Components
 
-### 3.1 Frontend — React
+### 3.1 Frontend â€” React
 
 - Single-page app (Vite + React + TypeScript recommended).
 - Three role-based shells sharing one design system:
@@ -49,20 +49,20 @@ Python solver runtime or solver URL.
     incoming substitution requests inbox (accept/reject).
   - **Student view:** read-only section timetable; substitution / free-lecture
     notifications inbox.
-- Talks to Supabase directly for CRUD (via Row-Level Security) and to the
+- Talks to Spring Boot/MySQL backend directly for CRUD (via backend role authorization) and to the
   Spring Boot API for generation and substitution helpers. Receives push notifications for substitution
   events.
 
-### 3.2 Data & auth layer — Supabase (PostgreSQL)
+### 3.2 Data & auth layer â€” Spring Boot/MySQL backend (PostgreSQL)
 
 - Single source of truth for all entities, constraints, timetable versions,
   substitution requests, penalties, and notification records.
-- **Supabase Auth** for login (email/password for V1).
-- **Row-Level Security (RLS)** enforces role scoping in the database itself,
+- **Spring Security authentication** for login (email/password for V1).
+- **backend role authorization (backend role authorization)** enforces role scoping in the database itself,
   so Faculty/Student cannot read outside their scope even via direct API calls.
 - **Realtime** (optional) for live updates of substitution request status.
 
-### 3.3 Backend and solver — Spring Boot + Google OR-Tools CP-SAT
+### 3.3 Backend and solver â€” Spring Boot + Google OR-Tools CP-SAT
 
 - Java 17+ Spring Boot REST service with Google OR-Tools Java CP-SAT running
   inside the backend process; no Python runtime or remote solver is involved.
@@ -78,9 +78,9 @@ Pure substitution ranking and resolution endpoints live in the Spring Boot
 backend. Responsibilities:
 
 1. On a faculty substitution request, compute candidate faculty in priority order:
-   - **P1** — faculty already teaching that section AND free in the slot.
-   - **P2** — faculty teaching the same course AND free in the slot.
-   - **P3** — other faculty free in the slot.
+   - **P1** â€” faculty already teaching that section AND free in the slot.
+   - **P2** â€” faculty teaching the same course AND free in the slot.
+   - **P3** â€” other faculty free in the slot.
 2. Fan out the request to candidates (push notification + inbox entry).
 3. Accept responses until the deadline (**10 minutes after the lecture starts**).
 4. Resolve: highest compatibility wins (P1 > P2 > P3); tie-break inside one
@@ -93,7 +93,7 @@ backend. Responsibilities:
 
 - Firebase Cloud Messaging (FCM) for Android/web push.
 - A backend sender (Edge Function) dispatches on substitution events:
-  request → candidates, acceptance → requester + students, no-acceptance →
+  request â†’ candidates, acceptance â†’ requester + students, no-acceptance â†’
   students ("lecture free").
 - Device tokens stored per user in `device_tokens`.
 
@@ -107,7 +107,7 @@ backend. Responsibilities:
 | `rooms` | type, capacity, equipment tags |
 | `courses` | credits, sessions/week, duration, lab-required flag |
 | `faculty` | department, max weekly load |
-| `faculty_qualifications` | many-to-many faculty ↔ courses they may teach |
+| `faculty_qualifications` | many-to-many faculty â†” courses they may teach |
 | `time_slots` | weekly grid (day, period, start/end) |
 | `elective_slot_blocks` | slots reserved exclusively for electives |
 | `constraints` | configurable hard/soft rules (not hardcoded) |
@@ -116,18 +116,18 @@ backend. Responsibilities:
 | `substitution_requests` | requester, lecture ref, deadline, status |
 | `substitution_candidates` | per-candidate priority, response, responded_at |
 | `substitution_penalties` | faculty, request ref, reason (rejected / timed-out), created_at |
-| `device_tokens` | user ↔ FCM token |
+| `device_tokens` | user â†” FCM token |
 | `notifications` | inbox record of every push sent |
 
 ## 5. Timetable generation flow
 
 1. Admin clicks **Generate Timetable**.
-2. Frontend snapshots entities + constraints from Supabase.
+2. Frontend snapshots entities + constraints from Spring Boot/MySQL backend.
 3. Snapshot POSTed to Spring Boot `/generate`.
 4. Java CP-SAT builds Boolean assignment variables for session/time, session/room,
    and session/faculty combinations and enforces:
    - **Hard:** no double-booking of faculty/room/section per slot; room
-     capacity & type fit; faculty qualified; faculty load ≤ max; elective
+     capacity & type fit; faculty qualified; faculty load â‰¤ max; elective
      sessions only in reserved blocks.
    - **Soft (weighted objective):** minimise gaps, spread sessions across days,
      balance faculty load.
@@ -136,25 +136,25 @@ backend. Responsibilities:
 6. On infeasibility: solver returns the unsatisfiable constraint set; UI shows
    the specific cause (not a generic error).
 7. Admin reviews soft-constraint violations in the **Conflict Inspector**,
-   then publishes → exactly one published version per section becomes visible
+   then publishes â†’ exactly one published version per section becomes visible
    to Faculty/Student.
 
 ## 6. Substitution flow (detailed)
 
 ```
 Faculty raises request
-        │
-        ▼
-Compute candidates (P1 → P2 → P3), all free in the slot
-        │
-        ▼
+        â”‚
+        â–¼
+Compute candidates (P1 â†’ P2 â†’ P3), all free in the slot
+        â”‚
+        â–¼
 Fan-out: push + inbox to candidates (deadline = lecture_start + 10 min)
-        │
-        ├── accept(s) ──► pick highest priority (tie: lowest load, then earliest)
-        │                      ├── notify requester + students of substitute
-        │                      └── record penalties for rejecters
-        │
-        └── none ──► mark lecture free ──► notify students "lecture free"
+        â”‚
+        â”œâ”€â”€ accept(s) â”€â”€â–º pick highest priority (tie: lowest load, then earliest)
+        â”‚                      â”œâ”€â”€ notify requester + students of substitute
+        â”‚                      â””â”€â”€ record penalties for rejecters
+        â”‚
+        â””â”€â”€ none â”€â”€â–º mark lecture free â”€â”€â–º notify students "lecture free"
 ```
 
 - Penalty rows accumulate per faculty; Admin dashboard shows a
@@ -163,9 +163,9 @@ Fan-out: push + inbox to candidates (deadline = lecture_start + 10 min)
 
 ## 7. Auth & authorization
 
-- Supabase Auth (email/password). A `profiles` table maps `auth.users.id →
+- Spring Security authentication (email/password). A `profiles` table maps `users.id â†’
   role` (`admin` | `faculty` | `student`) plus `faculty_id` / `section_id` links.
-- RLS policies:
+- backend role authorization policies:
   - Admin: full read/write.
   - Faculty: read own `timetable_entries` (via published versions), read/write
     own substitution requests and candidate responses.
@@ -176,17 +176,17 @@ Fan-out: push + inbox to candidates (deadline = lecture_start + 10 min)
 
 ### Spring Boot API
 
-- `POST /generate` — body: the snapshot contract in `frontend/src/lib/timetable.ts`;
+- `POST /generate` â€” body: the snapshot contract in `frontend/src/lib/timetable.ts`;
   response: `{ status, entries, violations, causes }`.
-- `GET /health` — `{ "status": "ok" }`.
+- `GET /health` â€” `{ "status": "ok" }`.
 - `POST /substitutions/rank`, `/substitutions/resolve`, and
   `/notifications/email` retain the current frontend contracts.
 
 ### Substitution API (Spring Boot)
 
-- `POST /substitutions` — create request (faculty).
-- `POST /substitutions/{id}/respond` — accept/reject (candidate faculty).
-- `GET /substitutions/inbox` — candidate's pending requests.
+- `POST /substitutions` â€” create request (faculty).
+- `POST /substitutions/{id}/respond` â€” accept/reject (candidate faculty).
+- `GET /substitutions/inbox` â€” candidate's pending requests.
 - Push delivery is a side effect of each transition.
 
 ## 9. Deployment
@@ -194,7 +194,7 @@ Fan-out: push + inbox to candidates (deadline = lecture_start + 10 min)
 | Piece | Target (V1) |
 |---|---|
 | Frontend | Vercel (static) |
-| Supabase | Hosted (Postgres + Auth + Edge Functions) |
+| Spring Boot/MySQL backend | Hosted (Postgres + Auth + Edge Functions) |
 | Backend + solver | Java 17 Spring Boot service (Dockerfile in `backend/`) |
 | Push | Firebase Cloud Messaging |
 
@@ -207,7 +207,7 @@ seconds to a few minutes on commodity compute.
   dashboards < 2 s.
 - **Reliability:** generation failures always explain themselves; substitution
   resolution is idempotent.
-- **Security:** HTTPS everywhere; RLS as the authorization backstop; service
+- **Security:** HTTPS everywhere; backend role authorization as the authorization backstop; service
   keys never shipped to the client.
 - **Maintainability:** constraints stored as data rows, not code branches.
 - **Extensibility:** institution-level foreign keys throughout for future
@@ -215,7 +215,8 @@ seconds to a few minutes on commodity compute.
 
 ## 11. Open decisions
 
-1. The Spring Boot API provides stateless ranking/resolution helpers; Supabase
+1. The Spring Boot API provides stateless ranking/resolution helpers; Spring Boot/MySQL backend
    stores requests, responses, and penalties.
 2. Web push vs. native app shell for FCM on mobile (V1: web push).
 3. Tie-break rule inside one priority level (proposed: lowest weekly load, then earliest response).
+

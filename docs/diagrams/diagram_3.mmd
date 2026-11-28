@@ -1,8 +1,8 @@
-sequenceDiagram
+﻿sequenceDiagram
     autonumber
     actor Admin as Academic Admin
     participant UI as React + Vite Frontend
-    participant DB as Supabase PostgreSQL
+    participant DB as MySQL
     participant API as Spring Boot REST API
 
     Admin->>UI: Generate timetable
@@ -23,3 +23,4 @@ sequenceDiagram
         UI-->>Admin: Show diagnosis
     end
     deactivate API
+

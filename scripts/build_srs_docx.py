@@ -1,4 +1,4 @@
-import os
+﻿import os
 import re
 from docx import Document
 from docx.shared import Inches, Pt, RGBColor
@@ -122,7 +122,7 @@ def build_docx():
         header = section.header
         hp = header.paragraphs[0]
         hp.alignment = WD_ALIGN_PARAGRAPH.RIGHT
-        hrun = hp.add_run("TS-SC — Software Requirements Specification (SRS v2.0)")
+        hrun = hp.add_run("TS-SC â€” Software Requirements Specification (SRS v2.0)")
         hrun.font.name = "Calibri"
         hrun.font.size = Pt(8.5)
         hrun.font.color.rgb = RGBColor(148, 163, 184)
@@ -130,7 +130,7 @@ def build_docx():
         footer = section.footer
         fp = footer.paragraphs[0]
         fp.alignment = WD_ALIGN_PARAGRAPH.RIGHT
-        frun = fp.add_run("Approved Architecture Baseline â€¢ Confidential")
+        frun = fp.add_run("Approved Architecture Baseline Ã¢â‚¬Â¢ Confidential")
         frun.font.name = "Calibri"
         frun.font.size = Pt(8.5)
         frun.font.color.rgb = RGBColor(148, 163, 184)
@@ -169,7 +169,7 @@ def build_docx():
         ("Document Version:", "Version 2.0 (High-Level Architecture & Implementation Baseline)"),
         ("Compliance Standard:", "IEEE Std 830-1998 / ISO/IEC/IEEE 29148 / SEPM Standards"),
         ("Target System:", "Higher Education Institutional Timetabling & Dynamic Substitution"),
-        ("Lifecycle Status:", "Approved Baseline — Implemented & Production Tested"),
+        ("Lifecycle Status:", "Approved Baseline â€” Implemented & Production Tested"),
         ("Publication Date:", "November 2026"),
     ]
     for idx, (label, val) in enumerate(meta_data):
@@ -315,7 +315,7 @@ def build_docx():
     add_bullet(" When an academic configuration cannot be scheduled due to physical or load limitations, iterative constraint relaxation pinpoints the exact structural cause of failure instead of failing silently.", "Infeasibility Explainability:")
     add_bullet(" Same-day substitution requests trigger candidate identification, multi-attribute compatibility scoring (P1 > P2 > P3), load balancing, and timeout handling.", "Dynamic Faculty Substitution:")
     add_bullet(" Students access schedules using Section Codes and Coordinator Passkeys via an encapsulated PostgreSQL RPC, ensuring zero personally identifiable data is stored.", "Zero-Account Student Privacy:")
-    add_bullet(" Faculty sign-in and administrative tools are secured with strict Row-Level Security policies and discrete, obscured login discovery.", "Role-Hardened Security:")
+    add_bullet(" Faculty sign-in and administrative tools are secured with strict backend role authorization policies and discrete, obscured login discovery.", "Role-Hardened Security:")
 
     add_h2("1.3 Definitions, Acronyms, and Abbreviations")
     def_table = doc.add_table(rows=1, cols=2)
@@ -323,9 +323,9 @@ def build_docx():
     def_table.rows[0].cells[1].paragraphs[0].text = "Definition"
     definitions = [
         ("CP-SAT", "Constraint Programming - Boolean Satisfiability Solver (Google OR-Tools)."),
-        ("RLS", "Row-Level Security in PostgreSQL, enforcing authorization policies at the database engine level."),
+        ("backend role authorization", "backend role authorization in PostgreSQL, enforcing authorization policies at the database engine level."),
         ("RPC", "Remote Procedure Call (SECURITY DEFINER stored functions executing with elevated database privileges)."),
-        ("BaaS", "Backend-as-a-Service (Supabase: PostgreSQL, Auth, Storage, Realtime)."),
+        ("BaaS", "Backend-as-a-Service (Spring Boot/MySQL backend: PostgreSQL, Auth, Storage, Realtime)."),
         ("SEPM", "Software Engineering and Project Management."),
         ("Passkey", "Cryptographically distinct, human-readable section credential (e.g., H-7216) distributed offline."),
         ("Priority Tiers", "Ranking for faculty substitution: P1 (Same section & free), P2 (Same course qualification & free), P3 (Free faculty in department)."),
@@ -349,7 +349,7 @@ def build_docx():
     pivot_table.rows[0].cells[2].paragraphs[0].text = "Revised Production Architecture (v2.0)"
     
     pivots = [
-        ("Student Account Model", "Individual Supabase Auth accounts (email/password), profiles table with student role.", "Zero-Account Passkey Access: Students store no PII. Access via Section Code + Passkey RPC."),
+        ("Student Account Model", "Individual Spring Security authentication accounts (email/password), users table with student role.", "Zero-Account Passkey Access: Students store no PII. Access via Section Code + Passkey RPC."),
         ("Administrative Login Discovery", "Prominent Admin tab on public login landing page.", "Security by Obscurity: Public login shows Student & Faculty. Admin gated in muted footer trigger to block probes."),
         ("Microservice Hosting & Solver Gateway", "External PaaS (Render / Fly.io) subject to cold starts (1-2m) and distributed domains.", "Static Vite frontend plus separately deployed Java Spring Boot API with in-process CP-SAT solver."),
         ("Timetable Color Model for Substitutions", "Binary scheduled/free lecture state.", "Real-Time Trinary Color States: Yellow (pending), Green (assigned), Red (expired/unfilled)."),
@@ -405,10 +405,10 @@ def build_docx():
     # ------------------ SECTION 4 ------------------
     add_h1("4. External Interface & Architectural Requirements")
     add_p("The static React frontend is deployed on Vercel; the Spring Boot API runs separately and executes CP-SAT in process:")
-    add_bullet("Single-Page Application deployed on Vercel's Edge CDN, routing all public UI traffic from /(.*). Communicates directly with Supabase via Supabase JS SDK.", "Service 'frontend' (Vite + React + TypeScript): ")
+    add_bullet("Single-Page Application deployed on Vercel's Edge CDN, routing all public UI traffic from /(.*). Communicates directly with Spring Boot/MySQL backend via Spring REST API SDK.", "Service 'frontend' (Vite + React + TypeScript): ")
     add_bullet("Spring Boot REST API serves /api routes and runs OR-Tools CP-SAT in process.", "Spring Boot API Service:  ")
     add_bullet("Java Spring Boot backend executing Google OR-Tools Java CP-SAT; no separate solver service or Python runtime is required.", "In-Process Java Solver:  ")
-    add_bullet("PostgreSQL 15 database hosted on Supabase Cloud, utilizing Row-Level Security (RLS) for faculty data isolation and stored procedure RPCs for student access.", "Database & BaaS Tier (Supabase Cloud): ")
+    add_bullet("PostgreSQL 15 database hosted on Spring Boot + MySQL deployment, utilizing backend role authorization (backend role authorization) for faculty data isolation and stored procedure RPCs for student access.", "Database & BaaS Tier (Spring Boot + MySQL deployment): ")
 
     add_callout_box(
         doc,
@@ -423,34 +423,34 @@ def build_docx():
 
     add_h2("5.1 UML Use Case Diagram")
     add_p("Defines the interactions between human/automated actors and core system use cases within the institutional scheduling boundary.")
-    add_diagram_image("docs/diagrams/diagram_1.png", "UML Use Case Diagram — Actors, Use Cases, «include» & «extend» Dependencies", 1, max_width=6.0)
+    add_diagram_image("docs/diagrams/diagram_1.png", "UML Use Case Diagram â€” Actors, Use Cases, Â«includeÂ» & Â«extendÂ» Dependencies", 1, max_width=6.0)
 
     add_h2("5.2 UML Class Diagram")
     add_p("Models domain entities, structural properties, visibility, data types, operations, and multiplicity associations.")
-    add_diagram_image("docs/diagrams/diagram_2.png", "UML Class Diagram — Institutional Entities, Scheduling Relations, and Cardinality", 2, max_width=6.2)
+    add_diagram_image("docs/diagrams/diagram_2.png", "UML Class Diagram â€” Institutional Entities, Scheduling Relations, and Cardinality", 2, max_width=6.2)
 
     doc.add_page_break()
     add_h2("5.3 UML Sequence Diagram: Timetable Generation & Infeasibility Analysis")
     add_p("Details the dynamic message interchange during mathematical optimization, including conflict relaxation diagnostics.")
-    add_diagram_image("docs/diagrams/diagram_3.png", "UML Sequence Diagram — Automated Generation & Constraint Relaxation Diagnostics", 3, max_width=6.2)
+    add_diagram_image("docs/diagrams/diagram_3.png", "UML Sequence Diagram â€” Automated Generation & Constraint Relaxation Diagnostics", 3, max_width=6.2)
 
     add_h2("5.4 UML Sequence Diagram: Priority-Based Faculty Substitution Lifecycle")
     add_p("Captures the same-day request submission, temporal validation, candidate ranking, and state resolution sequence.")
-    add_diagram_image("docs/diagrams/diagram_4.png", "UML Sequence Diagram — Substitution Ranking Engine & State Confirmation", 4, max_width=6.2)
+    add_diagram_image("docs/diagrams/diagram_4.png", "UML Sequence Diagram â€” Substitution Ranking Engine & State Confirmation", 4, max_width=6.2)
 
     doc.add_page_break()
     add_h2("5.5 UML Activity Diagram: Substitution Request Evaluation Workflow")
     add_p("Illustrates control flow, decision branches, timeout guards, and UI color transformations.")
-    add_diagram_image("docs/diagrams/diagram_5.png", "UML Activity Diagram — Decision Logic, Deadlines, and Visual Slot Updates", 5, max_width=6.0)
+    add_diagram_image("docs/diagrams/diagram_5.png", "UML Activity Diagram â€” Decision Logic, Deadlines, and Visual Slot Updates", 5, max_width=6.0)
 
     add_h2("5.6 UML State Machine Diagram: Substitution Entity Lifecycle")
     add_p("Specifies entity states and trigger transitions for SubstitutionRequest entities from creation through terminal resolution.")
-    add_diagram_image("docs/diagrams/diagram_6.png", "UML State Machine Diagram — Substitution Request Lifecycle & Trinary UI Colors", 6, max_width=5.8)
+    add_diagram_image("docs/diagrams/diagram_6.png", "UML State Machine Diagram â€” Substitution Request Lifecycle & Trinary UI Colors", 6, max_width=5.8)
 
     doc.add_page_break()
     add_h2("5.7 UML Deployment Diagram: Static Frontend and Java Backend")
-    add_p("Maps the static React frontend, Spring Boot API with in-process CP-SAT, and external Supabase infrastructure.")
-    add_diagram_image("docs/diagrams/diagram_7.png", "UML Deployment Diagram - React Frontend, Spring Boot API with In-Process Java CP-SAT, and Supabase", 7, max_width=6.2)
+    add_p("Maps the static React frontend, Spring Boot API with in-process CP-SAT, and external Spring Boot/MySQL backend infrastructure.")
+    add_diagram_image("docs/diagrams/diagram_7.png", "UML Deployment Diagram - React Frontend, Spring Boot API with In-Process Java CP-SAT, and Spring Boot/MySQL backend", 7, max_width=6.2)
 
     # ------------------ SECTION 6 ------------------
     add_h1("6. Non-Functional Requirements (NFR)")
@@ -473,16 +473,16 @@ def build_docx():
         rtm_table.rows[0].cells[j].paragraphs[0].text = h
         
     rtm_rows = [
-        ("F-REQ-1.1 – 1.5", "Resource Management", "Figure 2 (Class Diagram)", "Integration Test", "Implemented"),
-        ("F-REQ-2.1 – 2.3", "CP-SAT Hard Constraints", "Figure 2 & 3 (Sequence Diagram)", "Solver Unit Test", "Implemented"),
-        ("F-REQ-2.4 – 2.5", "Soft Optimization (Gaps/Spread)", "Figure 3 (Sequence Diagram)", "Benchmarking Suite", "Implemented"),
+        ("F-REQ-1.1 â€“ 1.5", "Resource Management", "Figure 2 (Class Diagram)", "Integration Test", "Implemented"),
+        ("F-REQ-2.1 â€“ 2.3", "CP-SAT Hard Constraints", "Figure 2 & 3 (Sequence Diagram)", "Solver Unit Test", "Implemented"),
+        ("F-REQ-2.4 â€“ 2.5", "Soft Optimization (Gaps/Spread)", "Figure 3 (Sequence Diagram)", "Benchmarking Suite", "Implemented"),
         ("F-REQ-2.6", "Infeasibility Diagnostics", "Figure 3 (Sequence Diagram)", "Diagnostic Test", "Implemented"),
         ("F-REQ-3.1", "Day-Of Temporal Guard", "Figure 4 & 5 (Activity Diagram)", "Unit Test (getLectureTemporalStatus)", "Implemented"),
         ("F-REQ-3.2", "Algorithmic P1/P2/P3 Ranking", "Figure 2 & 5 (Activity Diagram)", "Ranking Test Suite", "Implemented"),
         ("F-REQ-3.3", "Real-Time Substitution States", "Figure 5 & 6 (State Machine)", "UI Integration Test", "Implemented"),
-        ("F-REQ-4.1 – 4.2", "Zero-Account Passkey Access", "Figure 1 (Use Case) & Figure 7", "Security Penetration Audit", "Implemented"),
+        ("F-REQ-4.1 â€“ 4.2", "Zero-Account Passkey Access", "Figure 1 (Use Case) & Figure 7", "Security Penetration Audit", "Implemented"),
         ("F-REQ-4.3", "Color-Coded Timetable Grid", "Figure 6 (State Machine)", "UI Snapshot Test", "Implemented"),
-        ("F-REQ-5.1 – 5.2", "Obfuscated Administrative Login", "Figure 1 (Use Case) & Figure 7", "Vulnerability Scan", "Implemented"),
+        ("F-REQ-5.1 â€“ 5.2", "Obfuscated Administrative Login", "Figure 1 (Use Case) & Figure 7", "Vulnerability Scan", "Implemented"),
         ("NFR-R1", "Spring Boot REST API", "Figure 7 (Deployment Diagram)", "End-to-End Latency Probe", "Implemented"),
     ]
     for r in rtm_rows:
@@ -498,4 +498,5 @@ def build_docx():
 
 if __name__ == "__main__":
     build_docx()
+
 

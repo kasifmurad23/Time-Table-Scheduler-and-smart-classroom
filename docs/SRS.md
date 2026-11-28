@@ -1,4 +1,4 @@
-# Software Requirements Specification (SRS)
+﻿# Software Requirements Specification (SRS)
 ## Project: Smart Classroom & Timetable Scheduler (TS-SC)
 
 **Document Version:** 2.0 (High-Level Architecture & Implementation Baseline)  
@@ -26,9 +26,9 @@ TS-SC is an automated institutional timetable generation, resource allocation, a
 | Term / Acronym | Definition |
 |---|---|
 | **CP-SAT** | Constraint Programming - Boolean Satisfiability Solver (Google OR-Tools). |
-| **RLS** | Row-Level Security in PostgreSQL, enforcing authorization policies at the database engine level. |
+| **backend role authorization** | backend role authorization in PostgreSQL, enforcing authorization policies at the database engine level. |
 | **RPC** | Remote Procedure Call (`SECURITY DEFINER` stored functions executing with elevated database privileges). |
-| **BaaS** | Backend-as-a-Service (Supabase: PostgreSQL, Auth, Edge Functions, Realtime). |
+| **BaaS** | Backend-as-a-Service (Spring Boot/MySQL backend: PostgreSQL, Auth, Edge Functions, Realtime). |
 | **SEPM** | Software Engineering and Project Management. |
 | **SRS** | Software Requirements Specification. |
 | **UML** | Unified Modeling Language (Standard Object Management Group specification). |
@@ -40,7 +40,7 @@ TS-SC is an automated institutional timetable generation, resource allocation, a
 - IEEE Std 830-1998: *Recommended Practice for Software Requirements Specifications*.
 - Google OR-Tools CP-SAT Solver Documentation (v9.x).
 - Static frontend deployment with separate Spring Boot backend (2026).
-- Supabase PostgreSQL Row-Level Security & Remote Procedure Calls Guide.
+- MySQL backend role authorization & Remote Procedure Calls Guide.
 
 ---
 
@@ -51,34 +51,34 @@ TS-SC is an automated institutional timetable generation, resource allocation, a
 During system development and deployment testing, critical operational, infrastructural, and privacy constraints prompted key architectural revisions away from the legacy specification:
 
 ```
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│                               ARCHITECTURAL PIVOT LOG                                 │
-├───────────────────────┬───────────────────────────────┬────────────────────────────────┤
-│ Feature / Subsystem   │ Legacy SRS Design (v1.0)      │ Revised Production Architecture│
-├───────────────────────┼───────────────────────────────┼────────────────────────────────┤
-│ Student Account Model │ Individual Supabase Auth      │ Zero-Account Passkey Access:   │
-│                       │ accounts (email/password),    │ Students store no PII. Access  │
-│                       │ profiles table, student auth. │ via Section Code + Passkey RPC.│
-├───────────────────────┼───────────────────────────────┼────────────────────────────────┤
-│ Administrative Login  │ Prominent Admin tab on        │ Security by Obscurity:         │
-│ Discovery             │ public login landing page.    │ Public login shows Student &   │
-│                       │                               │ Faculty. Admin gated in muted  │
-│                       │                               │ footer trigger to block probes.│
-├───────────────────────┼───────────────────────────────┼────────────────────────────────┤
-│ Backend and Solver Hosting  │ External PaaS (Render / Fly)  │ Separate Spring Boot API:       │
-│ & Solver Gateway      │ subject to cold starts (1-2m) │ Vite + Spring Boot API +       │
-│                       │ and distributed domains.      │ in-process OR-Tools CP-SAT.     │
-│                       │                               │ VITE_API_URL + configured CORS.│
-├───────────────────────┼───────────────────────────────┼────────────────────────────────┤
-│ Timetable Color Model │ Binary scheduled/free state.  │ Real-Time Trinary Color States:│
-│ for Substitutions     │                               │ 🟡 Yellow: Sub pending/open    │
-│                       │                               │ 🟢 Green: Sub assigned         │
-│                       │                               │ 🔴 Red: Sub unfilled / expired │
-├───────────────────────┼───────────────────────────────┼────────────────────────────────┤
-│ Substitution Timing   │ Arbitrary advance scheduling. │ Strict Day-Of Temporal Guard:  │
-│ Constraints           │                               │ Requests valid only on lecture │
-│                       │                               │ day before lecture starts.     │
-└───────────────────────┴───────────────────────────────┴────────────────────────────────┘
+â”Œâ”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”
+â”‚                               ARCHITECTURAL PIVOT LOG                                 â”‚
+â”œâ”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”¬â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”¬â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”¤
+â”‚ Feature / Subsystem   â”‚ Legacy SRS Design (v1.0)      â”‚ Revised Production Architectureâ”‚
+â”œâ”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”¼â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”¼â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”¤
+â”‚ Student Account Model â”‚ Individual Spring Security authentication      â”‚ Zero-Account Passkey Access:   â”‚
+â”‚                       â”‚ accounts (email/password),    â”‚ Students store no PII. Access  â”‚
+â”‚                       â”‚ users table, student auth. â”‚ via Section Code + Passkey RPC.â”‚
+â”œâ”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”¼â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”¼â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”¤
+â”‚ Administrative Login  â”‚ Prominent Admin tab on        â”‚ Security by Obscurity:         â”‚
+â”‚ Discovery             â”‚ public login landing page.    â”‚ Public login shows Student &   â”‚
+â”‚                       â”‚                               â”‚ Faculty. Admin gated in muted  â”‚
+â”‚                       â”‚                               â”‚ footer trigger to block probes.â”‚
+â”œâ”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”¼â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”¼â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”¤
+â”‚ Backend and Solver Hosting  â”‚ External PaaS (Render / Fly)  â”‚ Separate Spring Boot API:       â”‚
+â”‚ & Solver Gateway      â”‚ subject to cold starts (1-2m) â”‚ Vite + Spring Boot API +       â”‚
+â”‚                       â”‚ and distributed domains.      â”‚ in-process OR-Tools CP-SAT.     â”‚
+â”‚                       â”‚                               â”‚ VITE_API_URL + configured CORS.â”‚
+â”œâ”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”¼â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”¼â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”¤
+â”‚ Timetable Color Model â”‚ Binary scheduled/free state.  â”‚ Real-Time Trinary Color States:â”‚
+â”‚ for Substitutions     â”‚                               â”‚ ðŸŸ¡ Yellow: Sub pending/open    â”‚
+â”‚                       â”‚                               â”‚ ðŸŸ¢ Green: Sub assigned         â”‚
+â”‚                       â”‚                               â”‚ ðŸ”´ Red: Sub unfilled / expired â”‚
+â”œâ”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”¼â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”¼â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”¤
+â”‚ Substitution Timing   â”‚ Arbitrary advance scheduling. â”‚ Strict Day-Of Temporal Guard:  â”‚
+â”‚ Constraints           â”‚                               â”‚ Requests valid only on lecture â”‚
+â”‚                       â”‚                               â”‚ day before lecture starts.     â”‚
+â””â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”´â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”´â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”˜
 ```
 
 ### 2.2 User Classes and Personas
@@ -141,9 +141,9 @@ During system development and deployment testing, critical operational, infrastr
 - **F-REQ-4.1 (Privacy Preservation):** The system shall strictly prohibit storing student identities, names, or email accounts in the database.
 - **F-REQ-4.2 (Cryptographic RPC Verification):** Timetable data for students shall only be accessible through the PostgreSQL `SECURITY DEFINER` function `get_section_timetable(p_code, p_passkey)`.
 - **F-REQ-4.3 (Live Slot Highlighting):** The student timetable grid shall visually indicate substitutions:
-  - 🟡 **Yellow (`sub-pending`):** Dispatched substitution pending confirmation.
-  - 🟢 **Green (`sub-assigned`):** Substitute faculty assigned and confirmed.
-  - 🔴 **Red (`sub-expired`):** Request expired without assignment (Free period).
+  - ðŸŸ¡ **Yellow (`sub-pending`):** Dispatched substitution pending confirmation.
+  - ðŸŸ¢ **Green (`sub-assigned`):** Substitute faculty assigned and confirmed.
+  - ðŸ”´ **Red (`sub-expired`):** Request expired without assignment (Free period).
 - **F-REQ-4.4 (Batch Filtering):** Students shall be able to filter practical lab sessions by Batch 1, Batch 2, or All Batches directly in the user interface.
 
 ### 3.5 Feature Module 5: Secure Authentication & Discovery Boundary
@@ -160,13 +160,13 @@ The React + TypeScript frontend is deployed as a static Vercel site. The Java
 17+ Spring Boot backend is deployed separately, serves the REST API, and runs
 the Google OR-Tools CP-SAT solver in-process. Set `VITE_API_URL` to the backend
 origin and set `CORS_ALLOWED_ORIGINS` on the backend to the frontend origin.
-Supabase remains the PostgreSQL, authentication, and RLS data layer. No Python
+Spring Boot/MySQL backend remains the PostgreSQL, authentication, and backend role authorization data layer. No Python
 service binding or external solver URL is involved.
 
 ```text
 Browser -> Static Vite/React frontend -> Spring Boot REST API
                   |                            |
-                  +---- Supabase JS ------------+---- Java OR-Tools CP-SAT
+                  +---- Spring REST API ------------+---- Java OR-Tools CP-SAT
                                                (inside backend process)
 ```
 
@@ -180,10 +180,10 @@ The Use Case Diagram defines the interactions between the system actors and core
 ```mermaid
 flowchart LR
     %% Actors
-    Admin["«actor»\nInstitutional Admin"]
-    Faculty["«actor»\nFaculty Member"]
-    Student["«actor»\nStudent / Coordinator"]
-    Solver["«actor»\nOR-Tools Solver Engine"]
+    Admin["Â«actorÂ»\nInstitutional Admin"]
+    Faculty["Â«actorÂ»\nFaculty Member"]
+    Student["Â«actorÂ»\nStudent / Coordinator"]
+    Solver["Â«actorÂ»\nOR-Tools Solver Engine"]
 
     %% System Boundary
     subgraph TS_SC["System Boundary: TS-SC Platform"]
@@ -210,22 +210,22 @@ flowchart LR
     Admin --> UC5
 
     %% Solver Associations & Includes
-    UC2 -. "«include»" .-> UC6
+    UC2 -. "Â«includeÂ»" .-> UC6
     UC6 --- Solver
-    UC6 -. "«extend»\n[on Infeasible]" .-> UC3
+    UC6 -. "Â«extendÂ»\n[on Infeasible]" .-> UC3
 
     %% Faculty Associations
     Faculty --> UC7
     Faculty --> UC9
-    UC7 -. "«include»" .-> UC8
-    UC7 -. "«include»" .-> UC10
+    UC7 -. "Â«includeÂ»" .-> UC8
+    UC7 -. "Â«includeÂ»" .-> UC10
     UC10 --- Solver
 
     %% Student Associations
     Student --> UC11
     Student --> UC12
     Student --> UC13
-    UC11 -. "«include»" .-> UC13
+    UC11 -. "Â«includeÂ»" .-> UC13
 ```
 
 ---
@@ -383,14 +383,14 @@ classDiagram
 
 ### 5.3 UML Sequence Diagram: Timetable Generation & Infeasibility Analysis
 
-This sequence details the interaction among the Administrator, the Vite Frontend, Supabase Database, and the Spring Boot API. The Java CP-SAT solver runs inside the backend process.
+This sequence details the interaction among the Administrator, the Vite Frontend, Spring Boot/MySQL backend Database, and the Spring Boot API. The Java CP-SAT solver runs inside the backend process.
 
 ```mermaid
 sequenceDiagram
     autonumber
     actor Admin as Academic Admin
     participant UI as Vite Frontend SPA
-    participant DB as Supabase PostgreSQL
+    participant DB as MySQL
     participant API as Spring Boot REST API
 
     Admin->>UI: Click "Generate Timetable"
@@ -433,7 +433,7 @@ sequenceDiagram
     autonumber
     actor Requester as Absent Faculty
     participant UI as Vite Web Client
-    participant DB as Supabase PostgreSQL
+    participant DB as MySQL
     participant Solver as Internal Solver Engine
     actor Candidate as Candidate Faculty
 
@@ -557,7 +557,7 @@ flowchart LR
     Browser[Browser] --> SPA[React + Vite static frontend]
     SPA -->|VITE_API_URL / HTTPS JSON| API[Spring Boot REST API]
     API -->|in-process calls| CPSAT[Google OR-Tools Java CP-SAT]
-    SPA -->|Supabase JS / RLS| DB[Supabase PostgreSQL + Auth]
+    SPA -->|Spring REST API / backend role authorization| DB[MySQL + Auth]
 ```
 ## 6. Non-Functional Requirements (NFR)
 
@@ -570,7 +570,7 @@ flowchart LR
 - **NFR-S1 (Zero-Trust Student Privacy):** No personal identifiable information (PII) such as student enrollment IDs, names, or contact data shall be stored in any database table.
 - **NFR-S2 (RPC Encapsulation):** Student schedule retrieval must execute under a `SECURITY DEFINER` stored function that isolates access solely to verified section codes and matching passkeys.
 - **NFR-S3 (Admin Route Obfuscation):** The administrative authentication mechanism must remain unindexed and hidden behind an opaque trigger to eliminate automated dictionary attack vectors.
-- **NFR-S4 (Row-Level Security):** All database tables must have PostgreSQL RLS enabled; faculty roles must be cryptographically restricted to their own substitution records and institutional department context.
+- **NFR-S4 (backend role authorization):** All database tables must have PostgreSQL backend role authorization enabled; faculty roles must be cryptographically restricted to their own substitution records and institutional department context.
 
 ### 6.3 Reliability & Availability
 - **NFR-R1 (Zero Cold Starts):** Deployment on The deployed Spring Boot service shall remain available to the static frontend; hosting and scaling are controlled by the backend deployment provider.
@@ -582,18 +582,19 @@ flowchart LR
 
 | Requirement ID | Module / Component | UML Artifact Reference | Verification Method | Status |
 |---|---|---|---|---|
-| **F-REQ-1.1 – 1.5** | Resource Management | Class Diagram (`Room`, `Course`, `Section`) | Integration Test | Implemented |
-| **F-REQ-2.1 – 2.3** | CP-SAT Hard Constraints (Singularity, Fixed Home Classroom, Workload) | Sequence Diagram (5.3), Class Diagram | Solver Unit Test | Implemented |
-| **F-REQ-2.4 – 2.5** | Soft Optimization (Gaps/Spread) | Sequence Diagram (5.3) | Benchmarking Suite | Implemented |
+| **F-REQ-1.1 â€“ 1.5** | Resource Management | Class Diagram (`Room`, `Course`, `Section`) | Integration Test | Implemented |
+| **F-REQ-2.1 â€“ 2.3** | CP-SAT Hard Constraints (Singularity, Fixed Home Classroom, Workload) | Sequence Diagram (5.3), Class Diagram | Solver Unit Test | Implemented |
+| **F-REQ-2.4 â€“ 2.5** | Soft Optimization (Gaps/Spread) | Sequence Diagram (5.3) | Benchmarking Suite | Implemented |
 | **F-REQ-2.6** | Infeasibility Diagnostics | Sequence Diagram (5.3, alt branch) | Diagnostic Test | Implemented |
 | **F-REQ-3.1** | Day-Of Temporal Guard | Sequence Diagram (5.4), Activity Diagram | Unit Test (`getLectureTemporalStatus`) | Implemented |
 | **F-REQ-3.2** | Algorithmic P1/P2/P3 Ranking | Class Diagram, Activity Diagram (5.5) | Ranking Test Suite | Implemented |
 | **F-REQ-3.3** | Real-Time Substitution States | State Machine Diagram (5.6), Activity | UI Integration Test | Implemented |
-| **F-REQ-4.1 – 4.2** | Zero-Account Passkey Access | Use Case (UC-11), Deployment Diagram | Security Penetration Audit | Implemented |
+| **F-REQ-4.1 â€“ 4.2** | Zero-Account Passkey Access | Use Case (UC-11), Deployment Diagram | Security Penetration Audit | Implemented |
 | **F-REQ-4.3** | Color-Coded Timetable Grid | State Machine Diagram (5.6) | UI Snapshot Test | Implemented |
-| **F-REQ-5.1 – 5.2** | Obfuscated Administrative Login | Use Case (UC-1), Deployment Diagram | Vulnerability Scan | Implemented |
+| **F-REQ-5.1 â€“ 5.2** | Obfuscated Administrative Login | Use Case (UC-1), Deployment Diagram | Vulnerability Scan | Implemented |
 | **NFR-R1** | Spring Boot REST API | Deployment Diagram (5.7) | End-to-End Latency Probe | Implemented |
 
 ---
 *End of Software Requirements Specification (SRS) Document.*
+
 

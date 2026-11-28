@@ -1,0 +1,104 @@
+package com.tssc.backend.entity;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.Table;
+
+import java.time.LocalDateTime;
+
+@Entity
+@Table(name = "sections")
+public class SectionEntity extends BaseEntity {
+    public SectionEntity() {
+    }
+
+    @Column(name = "program_id")
+    private String programId;
+
+    public String getProgramId() {
+        return programId;
+    }
+
+    public void setProgramId(String v) {
+        programId = v;
+    }
+
+    @Column(name = "name")
+    private String name;
+
+    public String getName() {
+        return name;
+    }
+
+    public void setName(String v) {
+        name = v;
+    }
+
+    @Column(name = "code")
+    private String code;
+
+    public String getCode() {
+        return code;
+    }
+
+    public void setCode(String v) {
+        code = v;
+    }
+
+    @Column(name = "passkey_hash")
+    private String passkeyHash;
+
+    public String getPasskeyHash() {
+        return passkeyHash;
+    }
+
+    public void setPasskeyHash(String v) {
+        passkeyHash = v;
+    }
+
+    @Column(name = "semester")
+    private Integer semester;
+
+    public Integer getSemester() {
+        return semester;
+    }
+
+    public void setSemester(Integer v) {
+        semester = v;
+    }
+
+    @Column(name = "strength")
+    private Integer strength;
+
+    public Integer getStrength() {
+        return strength;
+    }
+
+    public void setStrength(Integer v) {
+        strength = v;
+    }
+
+    @Column(name = "batch_count")
+    private Integer batchCount;
+
+    public Integer getBatchCount() {
+        return batchCount;
+    }
+
+    public void setBatchCount(Integer v) {
+        batchCount = v;
+    }
+
+    @Column(name = "created_at")
+    private LocalDateTime createdAt;
+
+    public LocalDateTime getCreatedAt() {
+        return createdAt;
+    }
+
+    public void setCreatedAt(LocalDateTime v) {
+        createdAt = v;
+    }
+}
+
+

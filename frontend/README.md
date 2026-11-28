@@ -1,23 +1,15 @@
 # TS-SC frontend
 
-React + TypeScript + Vite. Three role-based views share one shell;
-Supabase is the data layer (see `src/lib/supabase.ts`).
+React + TypeScript + Vite. The existing role views and student section-code/passkey workflow use the Spring Boot REST
+API; the frontend does not connect directly to a database.
 
 ## Run
 
 ```bash
-npm install
-cp ../.env.example .env   # then fill in VITE_* values
-npm run dev               # http://localhost:5173
+npm ci
+cp .env.example .env
+npm run dev
 ```
 
-Set `VITE_API_URL` to the Spring Boot API origin (local default:
-`http://localhost:8000`) and run the backend separately. See the repository
-root README for Java/Maven setup and Windows PowerShell instructions.
-
-## Roadmap
-
-- Phase 2: Admin entity CRUD
-- Phase 4: generation UI, Conflict Inspector, publish, role views
-- Phase 5: substitution request UI + candidate inbox
-- Phase 6: push notification registration + inbox
+Set `VITE_API_URL` to the backend origin (default `http://localhost:8000`). `frontend/.env.example` contains only this
+public URL. Run the backend separately and configure its CORS allowlist for the frontend origin.
