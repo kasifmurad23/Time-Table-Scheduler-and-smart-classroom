@@ -3,6 +3,7 @@ import {Link} from 'react-router-dom'
 import {ENTITIES} from '../lib/entities'
 import {api} from '../lib/api'
 import SectionPasskeyManager from '../components/SectionPasskeyManager'
+import FacultyAccountManager from '../components/FacultyAccountManager'
 import {
     AlertTriangleIcon,
     ArrowRightIcon,
@@ -578,6 +579,9 @@ export default function AdminDashboard() {
 
             {/* Section Passkey Distribution Manager */}
             <SectionPasskeyManager/>
+
+            {/* Faculty credentials are created separately from faculty timetable records. */}
+            <FacultyAccountManager/>
 
             {/* Quick Data Tables Directory */}
             <div className="card" style={{marginTop: '2rem'}}>

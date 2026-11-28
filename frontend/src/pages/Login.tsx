@@ -1,6 +1,6 @@
 import {useState} from 'react'
 import {useNavigate} from 'react-router-dom'
-import {api, login} from '../lib/api'
+import {api, login, setAccessToken} from '../lib/api'
 import {useAuth} from '../lib/auth'
 import {AlertCircleIcon, CalendarIcon, KeyIcon, RefreshIcon, ShieldIcon, UsersIcon,} from '../components/Icons'
 
@@ -31,7 +31,16 @@ export default function Login() {
         setBusy(true)
 
         try {
+            const requestedMode = mode
             const profile = await login(email.trim(), password)
+            if (profile?.role !== requestedMode) {
+                try {
+                    await api('/api/auth/logout', {method: 'POST'})
+                } finally {
+                    setAccessToken(null)
+                }
+                throw new Error(`This account does not have ${requestedMode} access. Choose the matching sign-in option.`)
+            }
             acceptLogin(profile)
 
             if (profile?.role === 'admin') {
