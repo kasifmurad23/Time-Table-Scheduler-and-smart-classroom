@@ -1,6 +1,8 @@
 package com.tssc.backend.entity;
 
 import jakarta.persistence.*;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 import java.util.UUID;
 
@@ -8,11 +10,14 @@ import java.util.UUID;
 @Table(name = "faculty_qualifications", uniqueConstraints = @UniqueConstraint(columnNames = {"faculty_id", "course_id"}))
 public class FacultyQualificationEntity {
     @Id
-    @Column(length = 36)
+    @JdbcTypeCode(SqlTypes.CHAR)
+    @Column(length = 36, columnDefinition = "CHAR(36)")
     private String id = UUID.randomUUID().toString();
-    @Column(name = "faculty_id", nullable = false, length = 36)
+    @JdbcTypeCode(SqlTypes.CHAR)
+    @Column(name = "faculty_id", nullable = false, length = 36, columnDefinition = "CHAR(36)")
     private String facultyId;
-    @Column(name = "course_id", nullable = false, length = 36)
+    @JdbcTypeCode(SqlTypes.CHAR)
+    @Column(name = "course_id", nullable = false, length = 36, columnDefinition = "CHAR(36)")
     private String courseId;
 
     public FacultyQualificationEntity() {

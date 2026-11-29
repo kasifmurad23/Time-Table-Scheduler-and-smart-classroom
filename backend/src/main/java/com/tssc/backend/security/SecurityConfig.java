@@ -1,7 +1,9 @@
 package com.tssc.backend.security;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.tssc.backend.exception.GlobalExceptionHandler.ApiErrorResponse;
+import com.tssc.backend.entity.AppUser;
+import com.tssc.backend.repository.AppUserRepository;
+import com.tssc.backend.dto.response.ApiErrorResponse;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
 import jakarta.servlet.FilterChain;
@@ -13,13 +15,13 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
-import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.web.filter.OncePerRequestFilter;
@@ -49,8 +51,12 @@ public class SecurityConfig {
     }
 
     @Bean
-    SecurityFilterChain filterChain(HttpSecurity http, JwtFilter filter, ObjectMapper mapper) throws Exception {
-        return http.csrf(csrf -> csrf.disable()).cors(Customizer.withDefaults()).httpBasic(b -> b.disable()).formLogin(f -> f.disable()).sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+    SecurityFilterChain filterChain(HttpSecurity http, JwtFilter filter, ObjectMapper mapper,
+                                    CorsConfigurationSource corsConfigurationSource) throws Exception {
+        return http.csrf(csrf -> csrf.disable())
+                .cors(cors -> cors.configurationSource(corsConfigurationSource))
+                .httpBasic(b -> b.disable()).formLogin(f -> f.disable())
+                .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(a -> a.requestMatchers("/health", "/api/health", "/api/auth/login", "/api/auth/refresh", "/api/auth/provision-admin").permitAll()
                         .requestMatchers("/api/sections/access").permitAll()
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll().anyRequest().authenticated())
@@ -60,8 +66,8 @@ public class SecurityConfig {
     }
 
     @Bean
-    JwtFilter jwtFilter(SecretKey key,ObjectMapper mapper) {
-        return new JwtFilter(key,mapper);
+    JwtFilter jwtFilter(SecretKey key, ObjectMapper mapper, AppUserRepository users) {
+        return new JwtFilter(key, mapper, users);
     }
 
     private static void writeError(ObjectMapper mapper,HttpServletRequest req,HttpServletResponse res,int status,String code,String message)throws IOException {
@@ -71,10 +77,12 @@ public class SecurityConfig {
     public static class JwtFilter extends OncePerRequestFilter {
         private final SecretKey key;
         private final ObjectMapper mapper;
+        private final AppUserRepository users;
 
-        JwtFilter(SecretKey k,ObjectMapper mapper) {
+        JwtFilter(SecretKey k, ObjectMapper mapper, AppUserRepository users) {
             key = k;
             this.mapper=mapper;
+            this.users = users;
         }
 
         @Override
@@ -82,7 +90,22 @@ public class SecurityConfig {
             String h = req.getHeader("Authorization");
             if (h != null && h.startsWith("Bearer ")) try {
                 var claims = Jwts.parser().verifyWith(key).build().parseSignedClaims(h.substring(7)).getPayload();
-                String id = claims.getSubject(), role = claims.get("role", String.class);
+                String id = claims.getSubject();
+                AppUser user = users.findById(id).filter(AppUser::isEnabled).orElse(null);
+                if (user == null) {
+                    writeError(mapper,req,res,401,"unauthorized","Invalid or expired access token.");
+                    return;
+                }
+                Integer tokenVersion = claims.get("auth_version", Integer.class);
+                if (tokenVersion == null || tokenVersion != user.getAuthVersion()) {
+                    writeError(mapper,req,res,401,"unauthorized","Invalid or expired access token.");
+                    return;
+                }
+                String role = user.getRole();
+                if (user.isMustChangePassword() && !allowedDuringPasswordChange(req)) {
+                    writeError(mapper,req,res,403,"password_change_required","Change your temporary password before accessing the application.");
+                    return;
+                }
                 req.setAttribute("userId", id);
                 req.setAttribute("role", role);
                 var auth = new UsernamePasswordAuthenticationToken(id, null, List.of(new SimpleGrantedAuthority("ROLE_" + role.toUpperCase(Locale.ROOT))));
@@ -92,6 +115,13 @@ public class SecurityConfig {
                 return;
             }
             chain.doFilter(req, res);
+        }
+
+        private boolean allowedDuringPasswordChange(HttpServletRequest request) {
+            String path = request.getRequestURI();
+            return ("/api/auth/change-password".equals(path) && "POST".equals(request.getMethod()))
+                    || ("/api/auth/me".equals(path) && "GET".equals(request.getMethod()))
+                    || ("/api/auth/logout".equals(path) && "POST".equals(request.getMethod()));
         }
     }
 }

@@ -2,6 +2,7 @@ import {useEffect, useState} from 'react'
 import {Link} from 'react-router-dom'
 import {api} from '../../lib/api'
 import {API_URL, buildSnapshot} from '../../lib/timetable'
+import {generationOutcome, GenerateResponse} from '../../lib/generation'
 import {
     AlertCircleIcon,
     AlertTriangleIcon,
@@ -13,27 +14,58 @@ import {
 } from '../../components/Icons'
 import TimetablePreview from '../../components/TimetablePreview'
 
-interface SolverEntry {
-    section_id: string
-    course_id: string
-    faculty_id: string
-    room_id: string
-    time_slot_id: string
-    is_elective: boolean
-    batch?: number | null
+interface InstitutionOption {
+    id: string
+    name: string
+}
+
+interface DepartmentOption {
+    id: string
+    institution_id: string
+}
+
+interface ProgramOption {
+    id: string
+    name: string
+    department_id: string
 }
 
 export default function GeneratePage() {
     const [busy, setBusy] = useState(false)
     const [error, setError] = useState<string | null>(null)
+    const [errorKind, setErrorKind] = useState<string | null>(null)
     const [result, setResult] = useState<string | null>(null)
     const [generatedVersionId, setGeneratedVersionId] = useState<string | null>(null)
     const [infeasibleCauses, setInfeasibleCauses] = useState<string[]>([])
     const [solverOnline, setSolverOnline] = useState<boolean | null>(null)
+    const [institutions, setInstitutions] = useState<InstitutionOption[]>([])
+    const [departments, setDepartments] = useState<DepartmentOption[]>([])
+    const [programs, setPrograms] = useState<ProgramOption[]>([])
+    const [institutionId, setInstitutionId] = useState('')
+    const [programId, setProgramId] = useState('')
+    const [semester, setSemester] = useState('')
+    const [contextError, setContextError] = useState<string | null>(null)
 
     useEffect(() => {
         checkHealth()
+        loadSchedulingContext()
     }, [])
+
+    async function loadSchedulingContext() {
+        try {
+            const [institutionRows, departmentRows, programRows] = await Promise.all([
+                api<InstitutionOption[]>('/api/admin/institutions'),
+                api<DepartmentOption[]>('/api/admin/departments'),
+                api<ProgramOption[]>('/api/admin/programs'),
+            ])
+            setInstitutions(institutionRows)
+            setDepartments(departmentRows)
+            setPrograms(programRows)
+            setContextError(null)
+        } catch (err) {
+            setContextError(err instanceof Error ? err.message : String(err))
+        }
+    }
 
     async function checkHealth() {
         try {
@@ -59,36 +91,51 @@ export default function GeneratePage() {
     async function handleGenerate() {
         setBusy(true)
         setError(null)
+        setErrorKind(null)
         setResult(null)
+        setGeneratedVersionId(null)
         setInfeasibleCauses([])
 
         try {
-            const snapshot = await buildSnapshot()
-            const data = await api<any>('/api/generate', {method: 'POST', body: JSON.stringify(snapshot)})
-
-            if (data.status === 'infeasible') {
-                const causes = (data.causes as string[]) ?? []
-                setInfeasibleCauses(causes)
-                setError(data.message ?? 'Constraint model is infeasible with current data.')
+            if (!institutionId || !programId || !semester) {
+                setErrorKind('missing_input')
+                setError('Select an institution, program, and semester before generating a timetable.')
                 return
             }
-            if (data.status !== 'ok') throw new Error(data.message ?? 'Solver failed to produce a valid timetable.')
 
-            const entries = data.entries as SolverEntry[]
-            const version = await api<{ id: string }>('/api/admin/timetables', {
-                method: 'POST',
-                body: JSON.stringify({institution_id: snapshot.institution_id, violations: data.violations ?? {}})
-            })
+            const snapshot = await buildSnapshot(institutionId, programId, Number(semester))
+            const missing: string[] = []
+            if (!snapshot.sections?.length) missing.push('student sections')
+            if (!snapshot.section_courses?.length) missing.push('section-course assignments')
+            if (!snapshot.courses?.length) missing.push('eligible courses')
+            if (!snapshot.qualifications?.length) missing.push('faculty qualifications')
+            if (!snapshot.faculty?.length) missing.push('qualified faculty')
+            if (!snapshot.rooms?.length) missing.push('rooms')
+            if (!snapshot.time_slots?.length) missing.push('time slots')
+            if (missing.length) {
+                setErrorKind('missing_input')
+                setError(`Cannot generate a timetable. Missing required scheduling data: ${missing.join(', ')}.`)
+                return
+            }
+            const data = await api<GenerateResponse>('/api/generate', {method: 'POST', body: JSON.stringify(snapshot)})
+            const outcome = generationOutcome(data)
+            if (outcome.kind !== 'success') {
+                setErrorKind(outcome.kind)
+                setInfeasibleCauses(outcome.causes)
+                setError(outcome.message)
+                return
+            }
 
-            const rows = entries.map((e) => ({...e, version_id: version.id as string}))
-            await api(`/api/admin/timetables/${version.id}/entries`, {method: 'POST', body: JSON.stringify(rows)})
-
-            setGeneratedVersionId(version.id as string)
+            setGeneratedVersionId(outcome.versionId)
             setResult(
-                `Optimized draft generated successfully with ${entries.length} clash-free session assignments.`,
+                `Optimized draft generated successfully with ${outcome.entries.length} clash-free session assignments.`,
             )
         } catch (err) {
-            setError(err instanceof Error ? err.message : String(err))
+            const message = err instanceof Error ? err.message : String(err)
+            setErrorKind(/no eligible student sections|configure an institution|selected program/i.test(message)
+                ? 'missing_input'
+                : 'request_error')
+            setError(message)
         } finally {
             setBusy(false)
         }
@@ -162,9 +209,45 @@ export default function GeneratePage() {
                         problem.
                     </p>
 
+                    <div className="form-group">
+                        <label htmlFor="generation-institution">Institution</label>
+                        <select id="generation-institution" className="form-control" value={institutionId}
+                                onChange={(event) => {
+                                    setInstitutionId(event.target.value)
+                                    setProgramId('')
+                                }}>
+                            <option value="">Select an institution</option>
+                            {institutions.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+                        </select>
+                    </div>
+                    <div className="form-group">
+                        <label htmlFor="generation-program">Program</label>
+                        <select id="generation-program" className="form-control" value={programId}
+                                onChange={(event) => setProgramId(event.target.value)} disabled={!institutionId}>
+                            <option value="">Select a program</option>
+                            {programs.filter((program) => departments.some((department) =>
+                                department.id === program.department_id && department.institution_id === institutionId))
+                                .map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+                        </select>
+                    </div>
+                    <div className="form-group">
+                        <label htmlFor="generation-semester">Semester</label>
+                        <select id="generation-semester" className="form-control" value={semester}
+                                onChange={(event) => setSemester(event.target.value)} disabled={!programId}>
+                            <option value="">Select a semester</option>
+                            {Array.from({length: 8}, (_, index) => index + 1)
+                                .map((item) => <option key={item} value={item}>Semester {item}</option>)}
+                        </select>
+                    </div>
+                    {contextError && (
+                        <div className="alert alert-warning" style={{marginBottom: '1rem'}}>
+                            Could not load institution/program options: {contextError}
+                        </div>
+                    )}
+
                     <button
                         onClick={handleGenerate}
-                        disabled={busy || solverOnline === false}
+                        disabled={busy || solverOnline === false || !institutionId || !programId || !semester}
                         className="btn btn-primary btn-lg"
                         style={{width: '100%'}}
                     >
@@ -199,7 +282,15 @@ export default function GeneratePage() {
                         <div className="alert alert-danger" style={{marginTop: '1.25rem', marginBottom: 0}}>
                             <AlertCircleIcon size={18} style={{flexShrink: 0, marginTop: 2}}/>
                             <div>
-                                <strong>Generation Error</strong>
+                                <strong>{errorKind === 'missing_input'
+                                    ? 'Missing Scheduling Data'
+                                    : errorKind === 'infeasible'
+                                        ? 'Scheduling Constraints Are Infeasible'
+                                        : errorKind === 'solver_error'
+                                            ? 'Solver Error'
+                                            : errorKind === 'persistence_error'
+                                                ? 'Timetable Could Not Be Saved'
+                                                : 'Generation Error'}</strong>
                                 <div style={{marginTop: 2}}>{error}</div>
 
                                 {infeasibleCauses.length > 0 && (

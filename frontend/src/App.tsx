@@ -1,5 +1,5 @@
 import {useEffect, useState} from 'react'
-import {Link, Route, Routes, useLocation, useNavigate} from 'react-router-dom'
+import {Link, Navigate, Route, Routes, useLocation, useNavigate} from 'react-router-dom'
 import {AuthProvider, RequireRole, useAuth} from './lib/auth'
 import AdminDashboard from './pages/AdminDashboard'
 import EntitiesPage from './pages/admin/EntitiesPage'
@@ -7,13 +7,18 @@ import GeneratePage from './pages/admin/GeneratePage'
 import InspectPage from './pages/admin/InspectPage'
 import PenaltiesPage from './pages/admin/PenaltiesPage'
 import TimetablePage from './pages/admin/TimetablePage'
+import AccessPage from './pages/admin/AccessPage'
+import FacultyLoginsPage from './pages/admin/FacultyLoginsPage'
+import SubstitutionsPage from './pages/admin/SubstitutionsPage'
 import FacultyView from './pages/FacultyView'
 import StudentView from './pages/StudentView'
 import Login from './pages/Login'
+import ChangePasswordPage from './pages/ChangePasswordPage'
 import {
-    AlertTriangleIcon,
     BookOpenIcon,
     CalendarIcon,
+    InboxIcon,
+    KeyIcon,
     LayersIcon,
     LogOutIcon,
     MenuIcon,
@@ -22,7 +27,7 @@ import {
     XIcon,
 } from './components/Icons'
 
-function Nav() {
+function Nav({studentAuthenticated}: {studentAuthenticated: boolean}) {
     const {profile, signOut} = useAuth()
     const navigate = useNavigate()
     const location = useLocation()
@@ -31,7 +36,7 @@ function Nav() {
     // Automatically close mobile menu when navigating to another route
     useEffect(() => {
         setMobileOpen(false)
-    }, [location.pathname])
+    }, [location.pathname, location.hash])
 
     async function handleSignOut() {
         await signOut()
@@ -39,254 +44,60 @@ function Nav() {
     }
 
     const path = location.pathname
+    const role = profile?.role ?? (studentAuthenticated ? 'student' : null)
+    const items = role === 'admin' ? [
+        {label: 'Overview', to: '/admin', icon: <CalendarIcon size={17}/>, active: path === '/admin' && !location.hash},
+        {label: 'Data', to: '/admin/data', icon: <LayersIcon size={17}/>, active: path.startsWith('/admin/data')},
+        {label: 'Access & Passkeys', to: '/admin/access', icon: <KeyIcon size={17}/>, active: path === '/admin/access'},
+        {label: 'Faculty Logins', to: '/admin/faculty-logins', icon: <UsersIcon size={17}/>, active: path === '/admin/faculty-logins'},
+        {label: 'Substitutions', to: '/admin/substitutions', icon: <InboxIcon size={17}/>, active: path === '/admin/substitutions'},
+        {label: 'Timetable', to: '/admin/timetable', icon: <BookOpenIcon size={17}/>, active: path === '/admin/timetable'},
+        {label: 'Generate', to: '/admin/generate', icon: <SparklesIcon size={17}/>, active: path === '/admin/generate'},
+        {label: 'Versions & inspect', to: '/admin/versions', icon: <CalendarIcon size={17}/>, active: path === '/admin/versions'},
+    ] : role === 'faculty' ? [
+        {label: 'Faculty workspace', to: '/faculty', icon: <CalendarIcon size={17}/>, active: path === '/faculty'},
+    ] : role === 'student' ? [
+        {label: 'My section timetable', to: '/student', icon: <CalendarIcon size={17}/>, active: path === '/student'},
+    ] : []
 
     return (
-        <header className="top-navbar">
-            <div className="navbar-inner">
-                <Link to="/" className="brand-section">
-                    <div className="brand-icon-box">
-                        <CalendarIcon size={22}/>
-                    </div>
-                    <div className="brand-text-box">
-                        <h1>TS-SC</h1>
-                        <p>Smart Classroom &amp; Timetable</p>
-                    </div>
+        <>
+            <button className="mobile-menu-trigger" onClick={() => setMobileOpen((open) => !open)}
+                    aria-label={mobileOpen ? 'Close navigation' : 'Open navigation'}>
+                {mobileOpen ? <XIcon size={19}/> : <MenuIcon size={19}/>}
+            </button>
+            {mobileOpen && <button className="sidebar-backdrop" onClick={() => setMobileOpen(false)}
+                                   aria-label="Close navigation"/>}
+            <aside className={`app-sidebar${mobileOpen ? ' is-open' : ''}`} aria-label="Main navigation">
+                <Link to={role === 'admin' ? '/admin' : '/'} className="brand-section" onClick={() => setMobileOpen(false)}>
+                    <span className="brand-icon-box"><CalendarIcon size={21}/></span>
+                    <span className="brand-text-box">
+                        <strong>TS-SC</strong>
+                        <span>Smart Classroom</span>
+                    </span>
                 </Link>
-
-                {/* Desktop Navigation Links */}
-                <nav className="desktop-nav">
-                    <ul className="nav-links">
-                        {!profile && (
-                            <li>
-                                <Link to="/student" className={`nav-link ${path === '/student' ? 'active' : ''}`}>
-                                    <CalendarIcon size={16}/>
-                                    Student View
-                                </Link>
-                            </li>
-                        )}
-                        {profile && profile.role === 'admin' && (
-                            <>
-                                <li>
-                                    <Link
-                                        to="/admin"
-                                        className={`nav-link ${path === '/admin' || path === '/' ? 'active' : ''}`}
-                                    >
-                                        <LayersIcon size={16}/>
-                                        Dashboard
-                                    </Link>
-                                </li>
-                                <li>
-                                    <Link
-                                        to="/admin/data"
-                                        className={`nav-link ${path.startsWith('/admin/data') ? 'active' : ''}`}
-                                    >
-                                        <BookOpenIcon size={16}/>
-                                        Entities &amp; Data
-                                    </Link>
-                                </li>
-                                <li>
-                                    <Link
-                                        to="/admin/generate"
-                                        className={`nav-link ${path === '/admin/generate' ? 'active' : ''}`}
-                                    >
-                                        <SparklesIcon size={16}/>
-                                        Generator
-                                    </Link>
-                                </li>
-                                <li>
-                                    <Link
-                                        to="/admin/versions"
-                                        className={`nav-link ${path === '/admin/versions' ? 'active' : ''}`}
-                                    >
-                                        <AlertTriangleIcon size={16}/>
-                                        Inspector
-                                    </Link>
-                                </li>
-                                <li>
-                                    <Link
-                                        to="/admin/timetable"
-                                        className={`nav-link ${path === '/admin/timetable' ? 'active' : ''}`}
-                                    >
-                                        <CalendarIcon size={16}/>
-                                        Timetables
-                                    </Link>
-                                </li>
-                                <li>
-                                    <Link
-                                        to="/admin/penalties"
-                                        className={`nav-link ${path === '/admin/penalties' ? 'active' : ''}`}
-                                    >
-                                        <UsersIcon size={16}/>
-                                        Penalties
-                                    </Link>
-                                </li>
-                            </>
-                        )}
-
-                        {profile && profile.role === 'faculty' && (
-                            <li>
-                                <Link to="/faculty"
-                                      className={`nav-link ${path === '/faculty' || path === '/' ? 'active' : ''}`}>
-                                    <CalendarIcon size={16}/>
-                                    Faculty Portal
-                                </Link>
-                            </li>
-                        )}
-
-                        {profile && profile.role === 'student' && (
-                            <li>
-                                <Link to="/student"
-                                      className={`nav-link ${path === '/student' || path === '/' ? 'active' : ''}`}>
-                                    <CalendarIcon size={16}/>
-                                    My Schedule
-                                </Link>
-                            </li>
-                        )}
-                    </ul>
+                <div className="sidebar-section-label">{role === 'admin' ? 'Workspace' : 'My workspace'}</div>
+                <nav className="sidebar-nav">
+                    {items.map((item) => (
+                        <Link key={item.label} to={item.to}
+                              className={`sidebar-link${item.active ? ' active' : ''}`}
+                              aria-current={item.active ? 'page' : undefined}
+                              onClick={() => setMobileOpen(false)}>
+                            {item.icon}<span>{item.label}</span>
+                        </Link>
+                    ))}
                 </nav>
-
-                {/* Desktop User Section */}
-                <div className="user-profile-section desktop-only">
-                    {profile ? (
-                        <>
-                            <div className="user-chip">
-                                <span className={`role-badge ${profile.role}`}>{profile.role}</span>
-                            </div>
-                            <button onClick={handleSignOut} className="btn btn-secondary btn-sm" title="Sign out">
-                                <LogOutIcon size={15}/>
-                                <span>Sign out</span>
-                            </button>
-                        </>
-                    ) : (
-                        path !== '/login' && (
-                            <Link to="/login" className="btn btn-primary btn-sm">
-                                Sign in
-                            </Link>
-                        )
-                    )}
+                <div className="sidebar-account">
+                    <div className="account-avatar">{role === 'admin' ? 'A' : role === 'faculty' ? 'F' : 'S'}</div>
+                    <div className="account-meta">
+                        <strong>{role === 'admin' ? 'Administrator' : role === 'faculty' ? 'Faculty account' : 'Section access'}</strong>
+                        <span>{role}</span>
+                    </div>
+                    {profile && <button className="account-signout" onClick={handleSignOut} title="Sign out"
+                                        aria-label="Sign out"><LogOutIcon size={17}/></button>}
                 </div>
-
-                {/* Mobile Hamburger / Close Button */}
-                <button
-                    className="mobile-toggle-btn"
-                    onClick={() => setMobileOpen((o) => !o)}
-                    aria-label={mobileOpen ? 'Close menu' : 'Open menu'}
-                >
-                    {mobileOpen ? <XIcon size={20}/> : <MenuIcon size={20}/>}
-                </button>
-            </div>
-
-            {/* Mobile Collapsible Navigation Drawer */}
-            {mobileOpen && (
-                <div className="mobile-nav-drawer">
-                    {profile && (
-                        <div className="mobile-user-card">
-                            <div style={{display: 'flex', alignItems: 'center', justifyContent: 'space-between'}}>
-                                <span className={`role-badge ${profile.role}`}>{profile.role}</span>
-                                <span style={{fontSize: '0.8rem', color: 'var(--text-muted)'}}>
-                  {profile.faculty_id ? 'Faculty Account' : 'System Administrator'}
-                </span>
-                            </div>
-                            <button
-                                onClick={handleSignOut}
-                                className="btn btn-secondary btn-sm"
-                                style={{width: '100%', justifyContent: 'center', marginTop: '0.35rem'}}
-                            >
-                                <LogOutIcon size={15}/>
-                                <span>Sign out</span>
-                            </button>
-                        </div>
-                    )}
-
-                    <ul className="mobile-nav-links">
-                        {!profile && (
-                            <li>
-                                <Link to="/student"
-                                      className={`mobile-nav-link ${path === '/student' ? 'active' : ''}`}>
-                                    <CalendarIcon size={18}/>
-                                    <span>Student View</span>
-                                </Link>
-                            </li>
-                        )}
-                        {profile && profile.role === 'admin' && (
-                            <>
-                                <li>
-                                    <Link to="/admin"
-                                          className={`mobile-nav-link ${path === '/admin' || path === '/' ? 'active' : ''}`}>
-                                        <LayersIcon size={18}/>
-                                        <span>Admin Dashboard</span>
-                                    </Link>
-                                </li>
-                                <li>
-                                    <Link to="/admin/data"
-                                          className={`mobile-nav-link ${path.startsWith('/admin/data') ? 'active' : ''}`}>
-                                        <BookOpenIcon size={18}/>
-                                        <span>Entities &amp; Master Data</span>
-                                    </Link>
-                                </li>
-                                <li>
-                                    <Link to="/admin/generate"
-                                          className={`mobile-nav-link ${path === '/admin/generate' ? 'active' : ''}`}>
-                                        <SparklesIcon size={18}/>
-                                        <span>Timetable Generator</span>
-                                    </Link>
-                                </li>
-                                <li>
-                                    <Link to="/admin/versions"
-                                          className={`mobile-nav-link ${path === '/admin/versions' ? 'active' : ''}`}>
-                                        <AlertTriangleIcon size={18}/>
-                                        <span>Version Inspector</span>
-                                    </Link>
-                                </li>
-                                <li>
-                                    <Link to="/admin/timetable"
-                                          className={`mobile-nav-link ${path === '/admin/timetable' ? 'active' : ''}`}>
-                                        <CalendarIcon size={18}/>
-                                        <span>Timetable Matrix</span>
-                                    </Link>
-                                </li>
-                                <li>
-                                    <Link to="/admin/penalties"
-                                          className={`mobile-nav-link ${path === '/admin/penalties' ? 'active' : ''}`}>
-                                        <UsersIcon size={18}/>
-                                        <span>Penalty Audits</span>
-                                    </Link>
-                                </li>
-                            </>
-                        )}
-
-                        {profile && profile.role === 'faculty' && (
-                            <li>
-                                <Link to="/faculty"
-                                      className={`mobile-nav-link ${path === '/faculty' || path === '/' ? 'active' : ''}`}>
-                                    <CalendarIcon size={18}/>
-                                    <span>Faculty Academic Portal</span>
-                                </Link>
-                            </li>
-                        )}
-
-                        {profile && profile.role === 'student' && (
-                            <li>
-                                <Link to="/student"
-                                      className={`mobile-nav-link ${path === '/student' || path === '/' ? 'active' : ''}`}>
-                                    <CalendarIcon size={18}/>
-                                    <span>Student Timetable</span>
-                                </Link>
-                            </li>
-                        )}
-
-                        {!profile && path !== '/login' && (
-                            <li style={{marginTop: '0.5rem'}}>
-                                <Link to="/login" className="btn btn-primary"
-                                      style={{width: '100%', justifyContent: 'center'}}>
-                                    Sign in
-                                </Link>
-                            </li>
-                        )}
-                    </ul>
-                </div>
-            )}
-        </header>
+            </aside>
+        </>
     )
 }
 
@@ -299,8 +110,10 @@ function Home() {
             </div>
         )
     }
-    if (!profile) return <Login/>
+    if (!profile) return <Navigate to="/login" replace/>
     if (profile.role === 'admin') return <AdminDashboard/>
+    if (profile.role === 'faculty' && profile.must_change_password)
+        return <Navigate to="/faculty/change-password" replace/>
     if (profile.role === 'faculty') return <FacultyView/>
     return <StudentView/>
 }
@@ -311,11 +124,41 @@ export default function App() {
 
     return (
         <AuthProvider>
-            <div className="app-layout">
-                {!isLoginPage && <Nav/>}
-                <main className={isLoginPage ? '' : 'main-content'}>
+            <AppShell isLoginPage={isLoginPage}/>
+        </AuthProvider>
+    )
+}
+
+function AppShell({isLoginPage}: {isLoginPage: boolean}) {
+    const {profile} = useAuth()
+    const location = useLocation()
+    const [studentAuthenticated, setStudentAuthenticated] = useState(false)
+    const theme = profile?.role ?? (studentAuthenticated ? 'student' : 'public')
+    const hasWorkspace = !isLoginPage && Boolean(profile || studentAuthenticated)
+    const adminPageTitle = location.pathname.startsWith('/admin/data') ? 'Data Management'
+        : location.pathname === '/admin/access' ? 'Access & Passkeys'
+            : location.pathname === '/admin/faculty-logins' ? 'Faculty Logins'
+                : location.pathname === '/admin/substitutions' ? 'Substitutions'
+                    : location.pathname === '/admin/generate' ? 'Timetable Generation'
+                        : location.pathname === '/admin/versions' ? 'Versions & Inspection'
+                            : location.pathname === '/admin/timetable' ? 'Timetable'
+                                : 'Overview'
+
+    return (
+            <div className={`app-layout${hasWorkspace ? ' has-sidebar' : ''}`} data-theme={theme}>
+                {hasWorkspace && <Nav studentAuthenticated={studentAuthenticated}/>}
+                <main className={hasWorkspace ? 'main-content workspace-content' : isLoginPage ? '' : 'main-content'}>
+                    {hasWorkspace && (
+                        <div className="workspace-topbar">
+                            <span>{profile?.role === 'admin' ? `Admin / ${adminPageTitle}` : profile?.role === 'faculty' ? 'Faculty portal' : 'Student portal'}</span>
+                            {profile?.role === 'admin' && <Link to="/admin/generate" className="btn btn-primary btn-sm">
+                                <SparklesIcon size={15}/><span>Generate timetable</span>
+                            </Link>}
+                        </div>
+                    )}
                     <Routes>
                         <Route path="/login" element={<Login/>}/>
+                        <Route path="/faculty/change-password" element={<RequireRole roles={['faculty']} allowPasswordChange><ChangePasswordPage/></RequireRole>}/>
                         <Route path="/" element={<Home/>}/>
                         <Route
                             path="/admin"
@@ -341,6 +184,9 @@ export default function App() {
                                 </RequireRole>
                             }
                         />
+                        <Route path="/admin/access" element={<RequireRole roles={['admin']}><AccessPage/></RequireRole>}/>
+                        <Route path="/admin/faculty-logins" element={<RequireRole roles={['admin']}><FacultyLoginsPage/></RequireRole>}/>
+                        <Route path="/admin/substitutions" element={<RequireRole roles={['admin']}><SubstitutionsPage/></RequireRole>}/>
                         <Route
                             path="/admin/generate"
                             element={
@@ -381,10 +227,9 @@ export default function App() {
                                 </RequireRole>
                             }
                         />
-                        <Route path="/student" element={<StudentView/>}/>
+                        <Route path="/student" element={<StudentView onAuthenticationChange={setStudentAuthenticated}/>}/>
                     </Routes>
                 </main>
             </div>
-        </AuthProvider>
     )
 }

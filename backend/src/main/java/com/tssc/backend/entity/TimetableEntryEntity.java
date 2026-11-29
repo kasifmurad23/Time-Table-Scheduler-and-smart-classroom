@@ -3,6 +3,8 @@ package com.tssc.backend.entity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Table;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 @Entity
 @Table(name = "timetable_entries")
@@ -10,7 +12,8 @@ public class TimetableEntryEntity extends BaseEntity {
     public TimetableEntryEntity() {
     }
 
-    @Column(name = "version_id")
+    @JdbcTypeCode(SqlTypes.CHAR)
+    @Column(name = "version_id", length = 36, columnDefinition = "CHAR(36)")
     private String versionId;
 
     public String getVersionId() {
@@ -21,7 +24,8 @@ public class TimetableEntryEntity extends BaseEntity {
         versionId = v;
     }
 
-    @Column(name = "section_id")
+    @JdbcTypeCode(SqlTypes.CHAR)
+    @Column(name = "section_id", length = 36, columnDefinition = "CHAR(36)")
     private String sectionId;
 
     public String getSectionId() {
@@ -32,7 +36,8 @@ public class TimetableEntryEntity extends BaseEntity {
         sectionId = v;
     }
 
-    @Column(name = "course_id")
+    @JdbcTypeCode(SqlTypes.CHAR)
+    @Column(name = "course_id", length = 36, columnDefinition = "CHAR(36)")
     private String courseId;
 
     public String getCourseId() {
@@ -43,7 +48,8 @@ public class TimetableEntryEntity extends BaseEntity {
         courseId = v;
     }
 
-    @Column(name = "faculty_id")
+    @JdbcTypeCode(SqlTypes.CHAR)
+    @Column(name = "faculty_id", length = 36, columnDefinition = "CHAR(36)")
     private String facultyId;
 
     public String getFacultyId() {
@@ -54,7 +60,8 @@ public class TimetableEntryEntity extends BaseEntity {
         facultyId = v;
     }
 
-    @Column(name = "room_id")
+    @JdbcTypeCode(SqlTypes.CHAR)
+    @Column(name = "room_id", length = 36, columnDefinition = "CHAR(36)")
     private String roomId;
 
     public String getRoomId() {
@@ -65,7 +72,8 @@ public class TimetableEntryEntity extends BaseEntity {
         roomId = v;
     }
 
-    @Column(name = "time_slot_id")
+    @JdbcTypeCode(SqlTypes.CHAR)
+    @Column(name = "time_slot_id", length = 36, columnDefinition = "CHAR(36)")
     private String timeSlotId;
 
     public String getTimeSlotId() {

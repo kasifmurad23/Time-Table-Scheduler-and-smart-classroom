@@ -1,5 +1,5 @@
-import {useState} from 'react'
-import {useNavigate} from 'react-router-dom'
+import {useEffect, useState} from 'react'
+import {useLocation, useNavigate, useSearchParams} from 'react-router-dom'
 import {api, login, setAccessToken} from '../lib/api'
 import {useAuth} from '../lib/auth'
 import {AlertCircleIcon, CalendarIcon, KeyIcon, RefreshIcon, ShieldIcon, UsersIcon,} from '../components/Icons'
@@ -9,7 +9,11 @@ type LoginMode = 'student' | 'faculty' | 'admin'
 const STORAGE_KEY = 'ts_sc_student_access'
 
 export default function Login() {
-    const [mode, setMode] = useState<LoginMode>('student')
+    const [searchParams] = useSearchParams()
+    const requestedMode = searchParams.get('mode')
+    const [mode, setMode] = useState<LoginMode>(
+        requestedMode === 'faculty' || requestedMode === 'admin' ? requestedMode : 'student',
+    )
 
     // Faculty & Admin Auth State
     const [email, setEmail] = useState('')
@@ -19,10 +23,20 @@ export default function Login() {
     const [sectionCode, setSectionCode] = useState('')
     const [passkey, setPasskey] = useState('')
 
-    const [error, setError] = useState<string | null>(null)
+    const location = useLocation()
+    const [error, setError] = useState<string | null>((location.state as {error?: string} | null)?.error ?? null)
     const [busy, setBusy] = useState(false)
+    const [showForgotHelp, setShowForgotHelp] = useState(false)
     const navigate = useNavigate()
-    const {acceptLogin} = useAuth()
+    const {acceptLogin, profile, loading: authInitializing} = useAuth()
+
+    useEffect(() => {
+        if (authInitializing || !profile) return
+        if (profile.role === 'admin') navigate('/admin', {replace: true})
+        else if (profile.role === 'faculty') {
+            navigate(profile.must_change_password ? '/faculty/change-password' : '/faculty', {replace: true})
+        } else navigate('/student', {replace: true})
+    }, [authInitializing, navigate, profile])
 
     // Authenticate faculty or administrators through the backend API.
     async function handleUserAuth(e: React.FormEvent) {
@@ -46,7 +60,7 @@ export default function Login() {
             if (profile?.role === 'admin') {
                 navigate('/admin')
             } else if (profile?.role === 'faculty') {
-                navigate('/faculty')
+                navigate(profile.must_change_password ? '/faculty/change-password' : '/faculty')
             } else {
                 navigate('/')
             }
@@ -55,6 +69,12 @@ export default function Login() {
         } finally {
             setBusy(false)
         }
+    }
+
+    function selectMode(nextMode: LoginMode) {
+        setMode(nextMode)
+        setError(null)
+        setShowForgotHelp(false)
     }
 
     // Handle Direct Student Passkey Access
@@ -93,72 +113,34 @@ export default function Login() {
         }
     }
 
+    if (authInitializing || profile) {
+        return <div className="public-entry-loading">Preparing your campus portal…</div>
+    }
+
     return (
-        <div className="auth-wrapper" style={{padding: '2rem 1rem'}}>
-            <div className="auth-card" style={{maxWidth: '440px', width: '100%', borderRadius: '16px'}}>
+        <div className="auth-wrapper public-entry">
+            <header className="public-portal-header">
+                <div className="public-brand-mark"><CalendarIcon size={22}/></div>
+                <div>
+                    <strong>TS-SC Campus Portal</strong>
+                    <span>Smart Classroom &amp; Timetable</span>
+                </div>
+            </header>
+            <div className="auth-card public-auth-card">
                 {/* Portal Header */}
-                <div className="auth-header" style={{marginBottom: '1.5rem', textAlign: 'center'}}>
-                    <div
-                        className="auth-logo"
-                        style={{
-                            width: 52,
-                            height: 52,
-                            borderRadius: '12px',
-                            background: mode === 'admin' ? '#0f172a' : 'var(--primary-600, #2563eb)',
-                            color: '#ffffff',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            margin: '0 auto 0.75rem',
-                        }}
-                    >
-                        {mode === 'admin' ? <ShieldIcon size={26}/> : <CalendarIcon size={26}/>}
-                    </div>
-                    <h2 className="auth-title" style={{fontSize: '1.4rem', fontWeight: 700, margin: '0 0 0.35rem'}}>
-                        {mode === 'admin' ? 'Institutional Console' : 'TS-SC Campus Portal'}
-                    </h2>
-                    <p className="auth-subtitle" style={{fontSize: '0.875rem', margin: 0, color: 'var(--text-muted)'}}>
-                        {mode === 'admin'
-                            ? 'Authorized Administrator Authentication'
-                            : 'Class Timetable & Faculty Substitution Engine'}
-                    </p>
+                <div className="auth-header public-auth-heading">
+                    <span className="public-access-kicker">SECURE CAMPUS ACCESS</span>
+                    <h1 className="auth-title">Welcome to TS-SC</h1>
+                    <p className="auth-subtitle">Choose your portal to continue.</p>
                 </div>
 
-                {/* Tab Switcher: Student vs Faculty (only shown when not in admin mode) */}
-                {mode !== 'admin' && (
-                    <div
-                        style={{
-                            display: 'flex',
-                            background: '#f1f5f9',
-                            padding: '4px',
-                            borderRadius: '10px',
-                            marginBottom: '1.5rem',
-                            gap: '4px',
-                        }}
-                    >
+                <div className="public-role-tabs" role="tablist" aria-label="Choose portal">
                         <button
                             type="button"
-                            onClick={() => {
-                                setMode('student')
-                                setError(null)
-                            }}
-                            style={{
-                                flex: 1,
-                                padding: '0.55rem 0.75rem',
-                                border: 'none',
-                                borderRadius: '8px',
-                                fontSize: '0.875rem',
-                                fontWeight: 600,
-                                cursor: 'pointer',
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                gap: '0.4rem',
-                                transition: 'all 0.15s ease',
-                                background: mode === 'student' ? '#ffffff' : 'transparent',
-                                color: mode === 'student' ? 'var(--primary-700, #1d4ed8)' : '#64748b',
-                                boxShadow: mode === 'student' ? '0 2px 4px rgba(0,0,0,0.06)' : 'none',
-                            }}
+                            role="tab"
+                            aria-selected={mode === 'student'}
+                            className={`public-role-tab${mode === 'student' ? ' active' : ''}`}
+                            onClick={() => selectMode('student')}
                         >
                             <KeyIcon size={15}/>
                             <span>Student Access</span>
@@ -166,33 +148,15 @@ export default function Login() {
 
                         <button
                             type="button"
-                            onClick={() => {
-                                setMode('faculty')
-                                setError(null)
-                            }}
-                            style={{
-                                flex: 1,
-                                padding: '0.55rem 0.75rem',
-                                border: 'none',
-                                borderRadius: '8px',
-                                fontSize: '0.875rem',
-                                fontWeight: 600,
-                                cursor: 'pointer',
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                gap: '0.4rem',
-                                transition: 'all 0.15s ease',
-                                background: mode === 'faculty' ? '#ffffff' : 'transparent',
-                                color: mode === 'faculty' ? 'var(--primary-700, #1d4ed8)' : '#64748b',
-                                boxShadow: mode === 'faculty' ? '0 2px 4px rgba(0,0,0,0.06)' : 'none',
-                            }}
+                            role="tab"
+                            aria-selected={mode === 'faculty'}
+                            className={`public-role-tab${mode === 'faculty' ? ' active' : ''}`}
+                            onClick={() => selectMode('faculty')}
                         >
                             <UsersIcon size={15}/>
                             <span>Faculty Sign In</span>
                         </button>
-                    </div>
-                )}
+                </div>
 
                 {/* Error Notification */}
                 {error && (
@@ -274,7 +238,7 @@ export default function Login() {
                                     <span>Verifying Section…</span>
                                 </>
                             ) : (
-                                <span>View Timetable &rarr;</span>
+                                <span>Access Timetable</span>
                             )}
                         </button>
                     </form>
@@ -284,11 +248,12 @@ export default function Login() {
                 {/* FORM 2: FACULTY SIGN IN                    */}
                 {/* ------------------------------------------ */}
                 {mode === 'faculty' && (
+                    <>
                     <form onSubmit={handleUserAuth} style={{display: 'flex', flexDirection: 'column', gap: '1.1rem'}}>
                         <div>
                             <label className="form-label"
                                    style={{fontSize: '0.85rem', fontWeight: 600, color: '#334155'}}>
-                                Faculty Email Address
+                                Official College Email
                             </label>
                             <input
                                 type="email"
@@ -331,42 +296,44 @@ export default function Login() {
                                 marginTop: '0.25rem'
                             }}
                         >
-                            {busy ? <span>Authenticating…</span> : <span>Sign In as Faculty</span>}
+                            {busy ? <span>Signing in…</span> : <span>Sign In</span>}
                         </button>
                     </form>
+                    <div className="forgot-password">
+                        <button type="button" className="forgot-password-link"
+                                onClick={() => setShowForgotHelp((visible) => !visible)}>
+                            Forgot Password?
+                        </button>
+                        {showForgotHelp && (
+                            <p className="forgot-password-note" role="status">
+                                Ask your campus administrator to reset your faculty password. They will securely share the new password with you directly.
+                            </p>
+                        )}
+                    </div>
+                    </>
                 )}
 
                 {/* ------------------------------------------ */}
-                {/* FORM 3: DISCREET ADMIN LOGIN               */}
+                {/* FORM 3: ADMIN SIGN IN                      */}
                 {/* ------------------------------------------ */}
                 {mode === 'admin' && (
                     <div>
-                        <div
-                            style={{
-                                background: '#f8fafc',
-                                border: '1px solid #e2e8f0',
-                                borderRadius: '8px',
-                                padding: '0.6rem 0.85rem',
-                                fontSize: '0.78rem',
-                                color: '#475569',
-                                marginBottom: '1rem',
-                                lineHeight: 1.4,
-                            }}
-                        >
-                            🔒 Restricted access for campus timetable administrators &amp; curriculum coordinators only.
+                        <div className="public-security-note">
+                            <ShieldIcon size={16}/>
+                            <span>Restricted access for authorized campus administrators.</span>
                         </div>
 
                         <form onSubmit={handleUserAuth}
                               style={{display: 'flex', flexDirection: 'column', gap: '1.1rem'}}>
                             <div>
                                 <label className="form-label" style={{fontSize: '0.85rem', fontWeight: 600}}>
-                                    Administrator ID / Email
+                                    Administrator Email
                                 </label>
                                 <input
                                     type="email"
                                     required
                                     className="input"
-                                    placeholder="admin-identifier"
+                                    placeholder="admin@college.edu"
                                     value={email}
                                     onChange={(e) => setEmail(e.target.value)}
                                     autoComplete="email"
@@ -376,7 +343,7 @@ export default function Login() {
 
                             <div>
                                 <label className="form-label" style={{fontSize: '0.85rem', fontWeight: 600}}>
-                                    Master Key / Password
+                                    Password
                                 </label>
                                 <input
                                     type="password"
@@ -401,61 +368,26 @@ export default function Login() {
                                     justifyContent: 'center'
                                 }}
                             >
-                                {busy ? <span>Authenticating…</span> : <span>Authorize Admin Access</span>}
+                                {busy ? <span>Signing in…</span> : <span>Sign In</span>}
                             </button>
                         </form>
-
-                        <div style={{textAlign: 'center', marginTop: '1.25rem'}}>
-                            <button
-                                type="button"
-                                onClick={() => {
-                                    setMode('student')
-                                    setError(null)
-                                }}
-                                className="btn btn-secondary btn-sm"
-                                style={{fontSize: '0.8rem'}}
-                            >
-                                &larr; Return to Campus Portal
+                        <div className="public-entry-footer">
+                            <button type="button" className="forgot-password-link" onClick={() => selectMode('student')}>
+                                Return to Student or Faculty access
                             </button>
                         </div>
                     </div>
                 )}
 
-                {/* ------------------------------------------ */}
-                {/* MUTED FOOTER: DISCREET ADMIN LINK          */}
-                {/* ------------------------------------------ */}
                 {mode !== 'admin' && (
-                    <div
-                        style={{
-                            marginTop: '1.75rem',
-                            paddingTop: '1rem',
-                            borderTop: '1px solid var(--border-light, #f1f5f9)',
-                            textAlign: 'center',
-                        }}
-                    >
-            <span style={{fontSize: '0.75rem', color: '#94a3b8'}}>
-              Institutional staff?{' '}
-                <button
-                    type="button"
-                    onClick={() => {
-                        setMode('admin')
-                        setError(null)
-                        setEmail('')
-                        setPassword('')
-                    }}
-                    style={{
-                        background: 'none',
-                        border: 'none',
-                        padding: 0,
-                        fontSize: '0.75rem',
-                        color: '#64748b',
-                        textDecoration: 'underline',
-                        cursor: 'pointer',
-                    }}
-                >
-                Administrative access
-              </button>
-            </span>
+                    <div className="public-entry-footer">
+                        <span>Student access uses a shared section code and passkey. Faculty accounts are provisioned by campus administrators.</span>
+                        <div className="public-admin-entry">
+                            <span>Institutional staff?</span>{' '}
+                            <button type="button" className="public-admin-link" onClick={() => selectMode('admin')}>
+                                Administrative access
+                            </button>
+                        </div>
                     </div>
                 )}
             </div>

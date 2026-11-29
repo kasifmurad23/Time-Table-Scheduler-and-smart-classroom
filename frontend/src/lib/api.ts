@@ -39,7 +39,8 @@ export async function login(email: string, password: string) {
             email: string;
             role: 'admin' | 'faculty' | 'student';
             faculty_id: string | null;
-            section_id: string | null
+            section_id: string | null;
+            must_change_password: boolean
         }
     }>('/api/auth/login', {method: 'POST', body: JSON.stringify({email, password})})
     setAccessToken(result.access_token)

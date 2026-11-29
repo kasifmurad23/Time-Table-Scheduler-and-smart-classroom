@@ -40,6 +40,8 @@ export default function EntityForm({def, initial, onSaved, onCancel}: Props) {
     })
     const [options, setOptions] = useState<Record<string, { value: string; label: string }[]>>({})
     const [error, setError] = useState<string | null>(null)
+    const [referenceError, setReferenceError] = useState<string | null>(null)
+    const [loadingReferences, setLoadingReferences] = useState(false)
     const [saving, setSaving] = useState(false)
 
     // Load dropdown options for reference fields, and existing join-table values.
@@ -47,13 +49,19 @@ export default function EntityForm({def, initial, onSaved, onCancel}: Props) {
         let cancelled = false
 
         async function load() {
+            setLoadingReferences(true)
+            setReferenceError(null)
             const next: Record<string, { value: string; label: string }[]> = {}
             for (const f of def.fields) {
                 if ((f.type === 'select' || f.type === 'multiselect') && f.reference) {
                     let data: Record<string, unknown>[] = []
                     try {
                         data = await api<Record<string, unknown>[]>(`/api/admin/${f.reference}`)
-                    } catch { /* leave options empty and preserve editor state */
+                    } catch (err) {
+                        if (!cancelled) {
+                            const message = err instanceof Error ? err.message : String(err)
+                            setReferenceError(`Could not load ${f.reference} options: ${message}`)
+                        }
                     }
                     if (!cancelled && data) {
                         next[f.name] = data.map((r) => ({
@@ -72,7 +80,11 @@ export default function EntityForm({def, initial, onSaved, onCancel}: Props) {
                         let data: Record<string, unknown>[] = []
                         try {
                             data = await api<Record<string, unknown>[]>(`/api/admin/faculty/${initial.id}/qualifications`)
-                        } catch { /* the main editor remains usable */
+                        } catch (err) {
+                            if (!cancelled) {
+                                const message = err instanceof Error ? err.message : String(err)
+                                setReferenceError(`Could not load existing ${f.label.toLowerCase()}: ${message}`)
+                            }
                         }
                         if (!cancelled && data) {
                             const ids = data.map((r) => String(r[f.relation!.targetKey]))
@@ -80,6 +92,7 @@ export default function EntityForm({def, initial, onSaved, onCancel}: Props) {
                         }
                     }
                 }
+                if (!cancelled) setLoadingReferences(false)
             }
         }
 
@@ -184,6 +197,12 @@ export default function EntityForm({def, initial, onSaved, onCancel}: Props) {
                     <div className="alert alert-danger">
                         <AlertCircleIcon size={18} style={{flexShrink: 0, marginTop: 2}}/>
                         <div>{error}</div>
+                    </div>
+                )}
+                {referenceError && (
+                    <div className="alert alert-danger" role="alert">
+                        <AlertCircleIcon size={18} style={{flexShrink: 0, marginTop: 2}}/>
+                        <div>{referenceError} Saving is disabled to avoid overwriting unavailable related data.</div>
                     </div>
                 )}
 
@@ -368,9 +387,9 @@ export default function EntityForm({def, initial, onSaved, onCancel}: Props) {
                         <button type="button" onClick={onCancel} className="btn btn-secondary">
                             Cancel
                         </button>
-                        <button type="submit" disabled={saving} className="btn btn-primary">
+                        <button type="submit" disabled={saving || loadingReferences || Boolean(referenceError)} className="btn btn-primary">
                             <CheckIcon size={16}/>
-                            <span>{saving ? 'Saving…' : isEditing ? 'Save Changes' : `Create ${def.singular}`}</span>
+                            <span>{saving ? 'Saving…' : loadingReferences ? 'Loading options…' : isEditing ? 'Save Changes' : `Create ${def.singular}`}</span>
                         </button>
                     </div>
                 </form>

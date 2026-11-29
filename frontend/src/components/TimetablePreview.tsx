@@ -2,6 +2,7 @@ import {useEffect, useState} from 'react'
 import {api} from '../lib/api'
 import WeeklyGrid, {GridEntry, SlotTimeInfo} from './WeeklyGrid'
 import {BookOpenIcon, CalendarIcon, ClockIcon, UsersIcon,} from './Icons'
+import TimetablePrintHeader from './TimetablePrintHeader'
 
 interface SectionItem {
     id: string
@@ -71,22 +72,26 @@ export default function TimetablePreview({
         }
     }, [versionId])
 
-    // Load versions if version selector is enabled or no versionId provided
+    // Load version metadata for selection and the printable schedule header.
     useEffect(() => {
-        if (showVersionSelector || !versionId) {
-            api<VersionOption[]>('/api/timetables')
-                .then((data) => {
-                    if (data && data.length > 0) {
-                        const list = data
-                        setVersions(list)
-                        if (!activeVersionId) {
-                            const pub = list.find((v) => v.status === 'published')
-                            setActiveVersionId(pub?.id ?? list[0].id)
-                        }
-                    }
+        let cancelled = false
+        api<VersionOption[]>('/api/timetables')
+            .then((data) => {
+                if (cancelled) return
+                setVersions(data)
+                setActiveVersionId((current) => {
+                    if (current) return current
+                    const published = data.find((version) => version.status === 'published')
+                    return published?.id ?? data[0]?.id ?? null
                 })
+            })
+            .catch((err) => {
+                if (!cancelled) setError(err instanceof Error ? err.message : String(err))
+            })
+        return () => {
+            cancelled = true
         }
-    }, [showVersionSelector, versionId])
+    }, [])
 
     // Fetch entries whenever activeVersionId changes
     useEffect(() => {
@@ -204,6 +209,7 @@ export default function TimetablePreview({
 
     const selectedSection = sections.find((s) => s.id === selectedSectionId)
     const selectedFaculty = facultyList.find((f) => f.id === selectedFacultyId)
+    const activeVersion = versions.find((version) => version.id === activeVersionId)
 
     // Calculate statistics for the active view
     const theoryCount = filteredRaw.filter((e) => !e.batch).length
@@ -211,8 +217,16 @@ export default function TimetablePreview({
 
     return (
         <div className="card" style={{padding: '1.5rem', border: '1px solid var(--border-light)'}}>
+            <TimetablePrintHeader
+                title={viewMode === 'section'
+                    ? `Section ${selectedSection?.name ?? ''} timetable`
+                    : `${selectedFaculty?.name ?? 'Faculty'} timetable`}
+                versionStatus={activeVersion?.status}
+                createdAt={activeVersion?.created_at}
+            />
             {/* Header & Controls Toolbar */}
             <div
+                className="timetable-preview-toolbar"
                 style={{
                     display: 'flex',
                     flexDirection: 'column',
@@ -454,7 +468,7 @@ export default function TimetablePreview({
                         flexWrap: 'wrap',
                         gap: '0.75rem',
                         padding: '0.5rem 0.75rem',
-                        backgroundColor: 'rgba(238, 242, 255, 0.45)',
+                        backgroundColor: 'var(--primary-50)',
                         border: '1px solid var(--primary-100)',
                         borderRadius: 'var(--radius-sm)',
                     }}

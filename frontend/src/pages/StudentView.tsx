@@ -1,4 +1,5 @@
 import {useEffect, useState} from 'react'
+import {useNavigate} from 'react-router-dom'
 import {api} from '../lib/api'
 import WeeklyGrid, {GridEntry} from '../components/WeeklyGrid'
 import {
@@ -7,7 +8,6 @@ import {
     CalendarIcon,
     CheckCircleIcon,
     ClockIcon,
-    KeyIcon,
     LayersIcon,
     RefreshIcon,
     UsersIcon,
@@ -43,7 +43,7 @@ interface TodaySubstitution {
     id: string
     entry_id?: string
     date: string
-    status: 'open' | 'assigned' | 'unfilled' | 'expired'
+    status: 'open' | 'assigned' | 'unfilled' | 'expired' | 'pending_admin'
     period: number
     day_of_week: number
     start_time: string
@@ -57,11 +57,13 @@ interface TodaySubstitution {
 
 const STORAGE_KEY = 'ts_sc_student_access'
 
-export default function StudentView() {
+export default function StudentView({onAuthenticationChange = () => {}}: {
+    onAuthenticationChange?: (authenticated: boolean) => void
+}) {
     const [sectionCode, setSectionCode] = useState('')
     const [passkey, setPasskey] = useState('')
-    const [authLoading, setAuthLoading] = useState(false)
     const [authError, setAuthError] = useState<string | null>(null)
+    const [checkingAccess, setCheckingAccess] = useState(true)
 
     const [section, setSection] = useState<SectionInfo | null>(null)
     const [entries, setEntries] = useState<GridEntry[]>([])
@@ -69,6 +71,7 @@ export default function StudentView() {
     const [hasPublishedTimetable, setHasPublishedTimetable] = useState(true)
     const [loadingSchedule, setLoadingSchedule] = useState(false)
     const [selectedBatch, setSelectedBatch] = useState<number | 'all'>('all')
+    const navigate = useNavigate()
 
     // Check saved credentials on mount
     useEffect(() => {
@@ -79,12 +82,15 @@ export default function StudentView() {
                 if (code && key) {
                     setSectionCode(code)
                     setPasskey(key)
-                    fetchSchedule(code, key, true)
+                    fetchSchedule(code, key)
+                    return
                 }
             } catch {
                 localStorage.removeItem(STORAGE_KEY)
             }
         }
+        setCheckingAccess(false)
+        navigate('/login?mode=student', {replace: true})
     }, [])
 
     // Auto-refresh schedule periodically (every 15s) when a section is active
@@ -97,7 +103,6 @@ export default function StudentView() {
     }, [sectionCode, passkey])
 
     async function fetchSchedule(code: string, key: string, isSilent = false) {
-        if (!isSilent) setAuthLoading(true)
         setLoadingSchedule(true)
         setAuthError(null)
 
@@ -108,16 +113,17 @@ export default function StudentView() {
             })
 
             if (!data || !data.success) {
-                setAuthError(data?.error || 'Failed to authenticate section credentials.')
-                if (!isSilent) {
-                    localStorage.removeItem(STORAGE_KEY)
-                    setSection(null)
-                }
+                const message = data?.error || 'Failed to authenticate section credentials.'
+                localStorage.removeItem(STORAGE_KEY)
+                setSection(null)
+                onAuthenticationChange(false)
+                navigate('/login?mode=student', {replace: true, state: {error: message}})
                 return
             }
 
             // Success
             setSection(data.section)
+            onAuthenticationChange(true)
             setHasPublishedTimetable(data.has_published_timetable)
             const todaySubs: TodaySubstitution[] = data.today_substitutions || []
             setTodaySubstitutions(todaySubs)
@@ -157,29 +163,27 @@ export default function StudentView() {
             // Save to localStorage
             localStorage.setItem(STORAGE_KEY, JSON.stringify({code: code.trim().toUpperCase(), key: key.trim()}))
         } catch (err: any) {
-            setAuthError(err.message || 'Network error fetching section timetable.')
+            const message = err.message || 'Network error fetching section timetable.'
+            setAuthError(message)
+            if (!isSilent) {
+                onAuthenticationChange(false)
+                navigate('/login?mode=student', {replace: true, state: {error: message}})
+            }
         } finally {
-            setAuthLoading(false)
             setLoadingSchedule(false)
+            setCheckingAccess(false)
         }
-    }
-
-    function handleLogin(e: React.FormEvent) {
-        e.preventDefault()
-        if (!sectionCode.trim() || !passkey.trim()) {
-            setAuthError('Please enter both Section Code and Passkey.')
-            return
-        }
-        fetchSchedule(sectionCode, passkey)
     }
 
     function handleSwitchSection() {
         localStorage.removeItem(STORAGE_KEY)
         setSection(null)
+        onAuthenticationChange(false)
         setEntries([])
         setTodaySubstitutions([])
         setPasskey('')
         setAuthError(null)
+        navigate('/login?mode=student')
     }
 
     // Filter entries by batch if selected
@@ -194,151 +198,9 @@ export default function StudentView() {
     // VIEW A: Passkey Access Gate
     // ==========================================
     if (!section) {
-        return (
-            <div style={{maxWidth: '480px', margin: '4rem auto 2rem', padding: '0 1rem'}}>
-                <div className="card" style={{
-                    padding: '2.5rem 2rem',
-                    borderRadius: '16px',
-                    boxShadow: '0 10px 25px -5px rgba(0, 0, 0, 0.08)'
-                }}>
-                    <div style={{textAlign: 'center', marginBottom: '2rem'}}>
-                        <div
-                            style={{
-                                width: 56,
-                                height: 56,
-                                borderRadius: '14px',
-                                background: 'linear-gradient(135deg, #3b82f6, #1d4ed8)',
-                                color: '#fff',
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                margin: '0 auto 1.25rem',
-                                boxShadow: '0 8px 16px rgba(59, 130, 246, 0.25)',
-                            }}
-                        >
-                            <KeyIcon size={28}/>
-                        </div>
-                        <h1 style={{fontSize: '1.5rem', fontWeight: 700, margin: '0 0 0.5rem', color: '#0f172a'}}>
-                            Student Section View
-                        </h1>
-                        <p className="text-muted" style={{fontSize: '0.9rem', lineHeight: 1.5, margin: 0}}>
-                            Enter your class <strong>Section Code</strong> and <strong>Passkey</strong> provided by your
-                            Class Coordinator to access your timetable.
-                        </p>
-                    </div>
-
-                    {authError && (
-                        <div className="alert alert-warning"
-                             style={{marginBottom: '1.5rem', display: 'flex', alignItems: 'center', gap: '0.75rem'}}>
-                            <AlertCircleIcon size={18} style={{flexShrink: 0}}/>
-                            <div style={{fontSize: '0.875rem'}}>{authError}</div>
-                        </div>
-                    )}
-
-                    <form onSubmit={handleLogin} style={{display: 'flex', flexDirection: 'column', gap: '1.25rem'}}>
-                        <div>
-                            <label style={{
-                                display: 'block',
-                                fontSize: '0.875rem',
-                                fontWeight: 600,
-                                marginBottom: '0.4rem',
-                                color: '#334155'
-                            }}>
-                                Section Code
-                            </label>
-                            <input
-                                type="text"
-                                placeholder="e.g. BTCS27H, BTCS27A"
-                                value={sectionCode}
-                                onChange={(e) => setSectionCode(e.target.value.toUpperCase())}
-                                className="input"
-                                style={{
-                                    width: '100%',
-                                    padding: '0.65rem 0.85rem',
-                                    fontSize: '1rem',
-                                    textTransform: 'uppercase',
-                                    letterSpacing: '0.04em',
-                                    fontWeight: 600
-                                }}
-                                autoFocus
-                                required
-                            />
-                            <span className="text-muted"
-                                  style={{fontSize: '0.75rem', display: 'block', marginTop: '0.3rem'}}>
-                Format: [Course][Batch][Section] (e.g. BTCS27H)
-              </span>
-                        </div>
-
-                        <div>
-                            <label style={{
-                                display: 'block',
-                                fontSize: '0.875rem',
-                                fontWeight: 600,
-                                marginBottom: '0.4rem',
-                                color: '#334155'
-                            }}>
-                                Section Passkey
-                            </label>
-                            <input
-                                type="text"
-                                placeholder="e.g. H-9382"
-                                value={passkey}
-                                onChange={(e) => setPasskey(e.target.value)}
-                                className="input"
-                                style={{
-                                    width: '100%',
-                                    padding: '0.65rem 0.85rem',
-                                    fontSize: '1rem',
-                                    letterSpacing: '0.06em',
-                                    fontWeight: 600
-                                }}
-                                required
-                            />
-                            <span className="text-muted"
-                                  style={{fontSize: '0.75rem', display: 'block', marginTop: '0.3rem'}}>
-                Offline security key shared by your Class Coordinator
-              </span>
-                        </div>
-
-                        <button
-                            type="submit"
-                            disabled={authLoading}
-                            className="btn btn-primary"
-                            style={{
-                                width: '100%',
-                                padding: '0.75rem 1rem',
-                                fontSize: '1rem',
-                                fontWeight: 600,
-                                marginTop: '0.5rem',
-                                justifyContent: 'center',
-                            }}
-                        >
-                            {authLoading ? (
-                                <>
-                                    <RefreshIcon size={16} className="spin"/>
-                                    <span>Verifying Passkey…</span>
-                                </>
-                            ) : (
-                                <span>Access Timetable</span>
-                            )}
-                        </button>
-                    </form>
-
-                    <div
-                        style={{
-                            marginTop: '2rem',
-                            paddingTop: '1.25rem',
-                            borderTop: '1px solid var(--border-color, #e2e8f0)',
-                            textAlign: 'center',
-                            fontSize: '0.8rem',
-                            color: 'var(--text-muted, #64748b)',
-                        }}
-                    >
-                        🔒 View-only section portal. No student accounts or email registrations required.
-                    </div>
-                </div>
-            </div>
-        )
+        return <div className="card" style={{maxWidth: 480, margin: '3rem auto', textAlign: 'center'}}>
+            <p className="text-muted">{checkingAccess || loadingSchedule ? 'Verifying saved section access…' : 'Returning to the campus portal…'}</p>
+        </div>
     }
 
     // ==========================================
@@ -356,6 +218,8 @@ export default function StudentView() {
               {section.program_name} (Sem {section.semester})
             </span>
                     </div>
+
+                    {authError && <div className="alert alert-warning">{authError}</div>}
                     <h1 className="page-title" style={{display: 'flex', alignItems: 'center', gap: '0.6rem'}}>
                         <CalendarIcon size={26} style={{color: 'var(--primary-600, #2563eb)'}}/>
                         <span>Section {section.name} Timetable</span>

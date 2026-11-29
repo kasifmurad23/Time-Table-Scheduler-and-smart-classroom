@@ -8,7 +8,11 @@ import com.google.ortools.sat.CpSolverStatus;
 import com.google.ortools.sat.IntVar;
 import com.google.ortools.sat.LinearExpr;
 import com.google.ortools.sat.LinearArgument;
-import com.tssc.backend.dto.ApiDtos.*;
+import com.tssc.backend.dto.request.ApiDtos.*;
+import com.tssc.backend.dto.response.GenerateResponse;
+import com.tssc.backend.dto.response.TimetableEntryResponse;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import java.util.*;
@@ -17,11 +21,12 @@ import java.util.stream.Collectors;
 /** Java CP-SAT implementation of the TS-SC timetable model. */
 @Service
 public class TimetableSolver {
+    private static final Logger log = LoggerFactory.getLogger(TimetableSolver.class);
     private static final String LOADS = "loads", ROOMS = "rooms", QUALIFICATIONS = "qualifications", ELECTIVES = "electives";
     static { Loader.loadNativeLibraries(); }
 
     private record Session(String sectionId, String courseId, int strength, boolean labRequired,
-                           boolean elective, Integer batch) {}
+                           boolean elective, Integer batch, String shift) {}
     private record Key(int session, int item) {}
     private record CourseKey(String sectionId, String courseId, Integer batch) {}
     private static final class Built {
@@ -38,20 +43,42 @@ public class TimetableSolver {
     private record SolveResult(CpSolver solver, CpSolverStatus status) {}
 
     public GenerateResponse solve(GenerateRequest request) {
+        if (request == null || request.getInstitutionId() == null || request.getInstitutionId().isBlank())
+            return GenerateResponse.missingInput("Select or configure an institution before generating a timetable.", "institution");
+        if (request.getSections().isEmpty())
+            return GenerateResponse.missingInput("No student sections are configured. Add at least one eligible student section before generating.", "sections");
+        if (request.getCourses().isEmpty())
+            return GenerateResponse.missingInput("No courses are configured. Add courses and assign them to student sections before generating.", "courses");
+        if (request.getSectionCourses().isEmpty())
+            return GenerateResponse.missingInput("No section-course assignments are configured. Assign at least one course to a student section.", "section_courses");
+        if (request.getTimeSlots().isEmpty())
+            return GenerateResponse.missingInput("No time slots are configured. Add available teaching periods before generating.", "time_slots");
+
         Built built;
         try { built = build(request, Set.of()); }
         catch (IllegalArgumentException | StructuralInfeasibility e) {
-            return GenerateResponse.infeasible(e.getMessage(), List.of("input"));
+            return GenerateResponse.missingInput(e.getMessage(), "input");
         }
-        if (built.sessions.isEmpty()) return GenerateResponse.success(List.of(), Map.of());
+        if (built.sessions.isEmpty())
+            return GenerateResponse.missingInput("No schedulable sessions were found. Add a section-course assignment with a positive weekly session count.", "section_courses");
 
-        SolveResult result = run(built, request.getTimeLimitSeconds());
-        CpSolver solver = result.solver();
-        CpSolverStatus status = result.status();
-        if (status == CpSolverStatus.OPTIMAL || status == CpSolverStatus.FEASIBLE) {
-            return response(request, built, solver);
+        try {
+            SolveResult result = run(built, request.getTimeLimitSeconds());
+            CpSolver solver = result.solver();
+            CpSolverStatus status = result.status();
+            if (status == CpSolverStatus.OPTIMAL || status == CpSolverStatus.FEASIBLE) {
+                GenerateResponse response = response(request, built, solver);
+                if (response.entries().isEmpty())
+                    return GenerateResponse.solverError("CP-SAT reported a feasible solution but did not assign any sessions.");
+                return response;
+            }
+            if (status == CpSolverStatus.INFEASIBLE)
+                return GenerateResponse.infeasible("No feasible timetable exists for the given constraints.", diagnose(request));
+            return GenerateResponse.solverError("CP-SAT could not confirm a feasible timetable (solver status: " + status + ").");
+        } catch (RuntimeException e) {
+            log.error("CP-SAT timetable generation failed", e);
+            return GenerateResponse.solverError("The CP-SAT solver failed while generating the timetable.");
         }
-        return GenerateResponse.infeasible("No feasible timetable exists for the given constraints.", diagnose(request));
     }
 
     private Built build(GenerateRequest req, Set<String> relax) {
@@ -71,19 +98,29 @@ public class TimetableSolver {
             if (course.labRequired() && batches > 1) {
                 int strength = (sec.strength() + batches - 1) / batches;
                 for (int batch=1;batch<=batches;batch++) for(int i=0;i<n;i++)
-                    b.sessions.add(new Session(sec.id(),course.id(),strength,true,course.isElective(),batch));
-            } else for(int i=0;i<n;i++) b.sessions.add(new Session(sec.id(),course.id(),sec.strength(),course.labRequired(),course.isElective(),null));
+                    b.sessions.add(new Session(sec.id(),course.id(),strength,true,course.isElective(),batch,sec.shift()));
+            } else for(int i=0;i<n;i++) b.sessions.add(new Session(sec.id(),course.id(),sec.strength(),course.labRequired(),course.isElective(),null,sec.shift()));
         }
         if (b.sessions.isEmpty()) return b;
 
         for (int si=0;si<b.sessions.size();si++) {
             Session s=b.sessions.get(si);
             List<Integer> allowedSlots = new ArrayList<>();
-            if (relax.contains(ELECTIVES)) { for(int i=0;i<slots.size();i++) allowedSlots.add(i); }
+            if (relax.contains(ELECTIVES)) {
+                for(int i=0;i<slots.size();i++) {
+                    if (matchesShift(s, slots.get(i))) allowedSlots.add(i);
+                }
+            }
             else if (s.elective()) {
                 if (electiveBlocks.stream().noneMatch(slotIndex::containsKey)) throw new StructuralInfeasibility("elective course has no reserved slot-blocks");
-                for(String block:electiveBlocks) if(slotIndex.containsKey(block)) allowedSlots.add(slotIndex.get(block));
-            } else for(int i=0;i<slots.size();i++) if(!electiveBlocks.contains(slots.get(i).id())) allowedSlots.add(i);
+                for(String block:electiveBlocks) {
+                    Integer index = slotIndex.get(block);
+                    if(index != null && matchesShift(s, slots.get(index))) allowedSlots.add(index);
+                }
+            } else for(int i=0;i<slots.size();i++) {
+                TimeSlot slot = slots.get(i);
+                if (matchesShift(s, slot) && !electiveBlocks.contains(slot.id())) allowedSlots.add(i);
+            }
 
             List<Integer> allowedFaculty = new ArrayList<>();
             for(int i=0;i<faculty.size();i++) if(relax.contains(QUALIFICATIONS) || qualified.contains(faculty.get(i).id()+"\u0000"+s.courseId())) allowedFaculty.add(i);
@@ -95,6 +132,7 @@ public class TimetableSolver {
                 if(relax.contains(ROOMS) || (r.capacity()>=s.strength() && r.roomType().equals(s.labRequired()?"lab":"classroom"))) allowedRooms.add(i);
             }
             if (allowedRooms.isEmpty()) throw new StructuralInfeasibility("no suitable room for course " + s.courseId()+" (strength "+s.strength()+", lab="+s.labRequired()+")");
+            if (allowedSlots.isEmpty()) throw new StructuralInfeasibility("no available time slot for course " + s.courseId());
 
             List<BoolVar> xs=new ArrayList<>(), rs=new ArrayList<>(), fs=new ArrayList<>();
             for(int t:allowedSlots) { BoolVar v=b.model.newBoolVar("slot_"+si+"_"+t); b.slots.put(new Key(si,t),v); xs.add(v); }
@@ -115,6 +153,10 @@ public class TimetableSolver {
         addDailyDistribution(b,slots,courses,sections);
         addSoftConstraints(b,req,slots);
         return b;
+    }
+
+    private boolean matchesShift(Session session, TimeSlot slot) {
+        return session.shift() == null || session.shift().equalsIgnoreCase(slot.shift());
     }
 
     private void addClashes(Built b,List<TimeSlot> slots,List<Room> rooms,List<Faculty> faculty,Map<String,Section> sections) {
@@ -204,7 +246,7 @@ public class TimetableSolver {
     }
 
     private GenerateResponse response(GenerateRequest req,Built b,CpSolver solver) {
-        List<TimetableEntry> entries=new ArrayList<>();for(int si=0;si<b.sessions.size();si++){int ti=selected(b.slots,si,req.getTimeSlots().size(),solver),ri=selected(b.rooms,si,req.getRooms().size(),solver),fi=selected(b.faculty,si,req.getFaculty().size(),solver);Session s=b.sessions.get(si);entries.add(new TimetableEntry(s.sectionId(),s.courseId(),req.getFaculty().get(fi).id(),req.getRooms().get(ri).id(),req.getTimeSlots().get(ti).id(),s.elective(),s.batch()));}
+        List<TimetableEntryResponse> entries=new ArrayList<>();for(int si=0;si<b.sessions.size();si++){int ti=selected(b.slots,si,req.getTimeSlots().size(),solver),ri=selected(b.rooms,si,req.getRooms().size(),solver),fi=selected(b.faculty,si,req.getFaculty().size(),solver);Session s=b.sessions.get(si);entries.add(new TimetableEntryResponse(s.sectionId(),s.courseId(),req.getFaculty().get(fi).id(),req.getRooms().get(ri).id(),req.getTimeSlots().get(ti).id(),s.elective(),s.batch()));}
         Map<String,Object> violations=new LinkedHashMap<>();violations.put("total_gaps",b.gaps.stream().mapToLong(solver::value).sum());violations.put("course_days_used",b.usedDays.stream().mapToLong(solver::value).sum());violations.put("max_faculty_load",solver.value(b.maxLoad));Map<String,Long> loads=new LinkedHashMap<>();for(var e:b.facultyLoads.entrySet())loads.put(req.getFaculty().get(e.getKey()).id(),solver.value(e.getValue()));violations.put("faculty_loads",loads);violations.put("sessions_scheduled",entries.size());return GenerateResponse.success(entries,violations);
     }
     private static int selected(Map<Key,BoolVar> variables,int si,int count,CpSolver solver){for(int i=0;i<count;i++){BoolVar v=variables.get(new Key(si,i));if(v!=null&&solver.booleanValue(v))return i;}throw new IllegalStateException("CP-SAT returned an incomplete assignment");}

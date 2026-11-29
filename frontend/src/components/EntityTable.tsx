@@ -48,10 +48,11 @@ export default function EntityTable({def, onEdit, refreshKey}: Props) {
 
         async function load() {
             setLoading(true)
+            setError(null)
             let data: Record<string, unknown>[] = []
             let error: Error | null = null
             try {
-                data = await api<Record<string, unknown>[]>(`/api/admin/${def.name}`)
+                data = await api<Record<string, unknown>[]>(def.endpointPath ?? `/api/admin/${def.name}`)
             } catch (e) {
                 error = e as Error
             }
@@ -80,7 +81,13 @@ export default function EntityTable({def, onEdit, refreshKey}: Props) {
                     let refRows: Record<string, unknown>[] = []
                     try {
                         refRows = await api<Record<string, unknown>[]>(`/api/admin/${f.reference}`)
-                    } catch { /* current list error is shown above */
+                    } catch (e) {
+                        if (!cancelled) {
+                            const message = e instanceof Error ? e.message : String(e)
+                            setError(`Could not load ${f.reference} records used by this table: ${message}`)
+                            setLoading(false)
+                        }
+                        return
                     }
                     if (cancelled) return
                     maps[f.name] = Object.fromEntries(
@@ -189,7 +196,7 @@ export default function EntityTable({def, onEdit, refreshKey}: Props) {
                         {displayFields.map((f) => (
                             <th key={f.name}>{f.label}</th>
                         ))}
-                        <th style={{textAlign: 'right'}}>Actions</th>
+                        {!def.readOnly && <th style={{textAlign: 'right'}}>Actions</th>}
                     </tr>
                     </thead>
                     <tbody>
@@ -203,7 +210,7 @@ export default function EntityTable({def, onEdit, refreshKey}: Props) {
                                         : raw
                                 return <td key={f.name}>{renderCellValue(resolved)}</td>
                             })}
-                            <td style={{textAlign: 'right', whiteSpace: 'nowrap'}}>
+                            {!def.readOnly && <td style={{textAlign: 'right', whiteSpace: 'nowrap'}}>
                                 <div className="flex gap-1" style={{justifyContent: 'flex-end'}}>
                                     <button
                                         onClick={() => onEdit(row)}
@@ -222,13 +229,13 @@ export default function EntityTable({def, onEdit, refreshKey}: Props) {
                                         <span>Delete</span>
                                     </button>
                                 </div>
-                            </td>
+                            </td>}
                         </tr>
                     ))}
 
                     {filteredRows.length === 0 && (
                         <tr>
-                            <td colSpan={displayFields.length + 1}
+                            <td colSpan={displayFields.length + (def.readOnly ? 0 : 1)}
                                 style={{textAlign: 'center', padding: '3.5rem 1rem'}}>
                                 <div className="stat-icon indigo"
                                      style={{margin: '0 auto 0.75rem', width: 44, height: 44}}>

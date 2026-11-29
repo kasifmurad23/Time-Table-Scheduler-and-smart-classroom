@@ -32,40 +32,34 @@ export async function sendEmailNotification(payload: SendEmailPayload): Promise<
     }
 }
 
-export const BYPASS_DAY_OF_POLICY = true
-
-export function getLectureTemporalStatus(dayOfWeek: number, startsAt: string): {
-    isToday: boolean;
-    isPast: boolean;
-    todayLectureDate: Date;
-    reasonMessage?: string
-} {
-    const now = new Date(), todayDayOfWeek = now.getDay() === 0 ? 7 : now.getDay(),
-        isToday = dayOfWeek === todayDayOfWeek
-    const [h, m] = startsAt.split(':').map(Number), todayLectureDate = new Date(now);
-    todayLectureDate.setHours(h || 0, m || 0, 0, 0)
-    const isPast = now.getTime() >= todayLectureDate.getTime()
-    if (BYPASS_DAY_OF_POLICY) {
-        return {isToday: true, isPast: false, todayLectureDate: new Date(now.getTime() + 2 * 60 * 60 * 1000)}
-    }
-    const reasonMessage = !isToday ? 'Substitution can only be requested on the day of the lecture.' : isPast ? 'Lecture has already commenced or passed today.' : undefined
-    return {isToday, isPast, todayLectureDate, reasonMessage}
-}
-
 export interface SessionInfo {
     entryId: string;
-    sectionId: string;
-    courseId: string;
-    timeSlotId: string;
     dayOfWeek: number;
     startsAt: string
 }
 
-/** The API owns candidate ranking, request creation, assignment, and notification dispatch. */
-export async function createSubstitutionRequest(session: SessionInfo, _requesterFacultyId: string, reason?: string): Promise<void> {
+export function getLocalDateString(date = new Date()): string {
+    const year = date.getFullYear()
+    const month = String(date.getMonth() + 1).padStart(2, '0')
+    const day = String(date.getDate()).padStart(2, '0')
+    return `${year}-${month}-${day}`
+}
+
+export function getNextLectureDate(dayOfWeek: number, startsAt: string, now = new Date()): string {
+    const [hours, minutes] = startsAt.split(':').map(Number)
+    const currentDay = now.getDay() === 0 ? 7 : now.getDay()
+    const daysUntil = (dayOfWeek - currentDay + 7) % 7
+    const occurrence = new Date(now.getFullYear(), now.getMonth(), now.getDate() + daysUntil)
+    occurrence.setHours(hours || 0, minutes || 0, 0, 0)
+    if (occurrence.getTime() <= now.getTime()) occurrence.setDate(occurrence.getDate() + 7)
+    return getLocalDateString(occurrence)
+}
+
+/** The API validates the target lecture, candidate eligibility, request deadline, and assignment. */
+export async function createSubstitutionRequest(session: SessionInfo, lectureDate: string, reason?: string): Promise<void> {
     await api('/api/substitutions', {
         method: 'POST',
-        body: JSON.stringify({entry_id: session.entryId, reason: reason ?? null})
+        body: JSON.stringify({entry_id: session.entryId, lecture_date: lectureDate, reason: reason ?? null})
     })
 }
 

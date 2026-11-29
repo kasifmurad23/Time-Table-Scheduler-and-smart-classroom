@@ -7,7 +7,8 @@ import {ArrowLeftIcon, ArrowRightIcon, BookOpenIcon, PlusIcon} from '../../compo
 
 export default function EntitiesPage() {
     const {entity} = useParams<{ entity: string }>()
-    const def = entity ? getEntity(entity) : undefined
+    const qualificationView = entity === 'faculty-qualifications'
+    const def = entity ? getEntity(qualificationView ? 'faculty' : entity) : undefined
     const [editing, setEditing] = useState<Record<string, unknown> | null>(null)
     const [adding, setAdding] = useState(false)
     const [refreshKey, setRefreshKey] = useState(0)
@@ -43,16 +44,18 @@ export default function EntitiesPage() {
                     </div>
                     <h1 className="page-title">
                         <BookOpenIcon size={26} style={{color: 'var(--primary-600)'}}/>
-                        <span>{def ? def.label : 'Curriculum & Institutional Data'}</span>
+                        <span>{qualificationView ? 'Faculty Qualifications' : def ? def.label : 'Data Management'}</span>
                     </h1>
                     <p className="page-subtitle">
-                        {def
+                        {qualificationView
+                            ? 'Search faculty records, then edit a faculty member to manage their qualified courses.'
+                            : def
                             ? `Manage institutional ${def.label.toLowerCase()} entries, constraints, and relationships for the scheduling engine.`
-                            : 'Select a data table below to view, add, modify, or delete institutional master records.'}
+                            : 'Choose one data module to search, inspect, and manage its records.'}
                     </p>
                 </div>
 
-                {def && !adding && !editing && (
+                {def && !def.readOnly && !adding && !editing && (
                     <button onClick={() => setAdding(true)} className="btn btn-primary">
                         <PlusIcon size={16}/>
                         <span>Add {def.singular}</span>
@@ -74,11 +77,23 @@ export default function EntitiesPage() {
                         </Link>
                     )
                 })}
+                <Link
+                    to="/admin/data/faculty-qualifications"
+                    className={`tab-btn ${qualificationView ? 'active' : ''}`}
+                    aria-current={qualificationView ? 'page' : undefined}
+                >
+                    <span>Faculty qualifications</span>
+                </Link>
             </div>
 
             {!def ? (
                 <div className="grid-3">
-                    {ENTITIES.map((e) => (
+                    {[...ENTITIES, {
+                        name: 'faculty-qualifications',
+                        label: 'Faculty qualifications',
+                        singular: 'Faculty member',
+                        fields: [],
+                    }].map((e) => (
                         <Link key={e.name} to={`/admin/data/${e.name}`} className="action-card">
                             <div>
                                 <h3 className="action-card-title">{e.label}</h3>

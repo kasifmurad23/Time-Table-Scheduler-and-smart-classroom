@@ -1,6 +1,8 @@
 package com.tssc.backend.controller;
 
 import com.tssc.backend.dto.request.DeviceTokenRequest;
+import com.tssc.backend.dto.response.DeviceTokenResponse;
+import com.tssc.backend.dto.response.NotificationResponse;
 import com.tssc.backend.service.NotificationService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
@@ -9,7 +11,6 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
-import java.util.Map;
 
 @RestController
 @RequestMapping("/api/notifications")
@@ -26,7 +27,7 @@ public class NotificationController {
     }
 
     @GetMapping
-    public List<Map<String, Object>> list(HttpServletRequest r) {
+    public List<NotificationResponse> list(HttpServletRequest r) {
         return service.list(user(r));
     }
 
@@ -38,7 +39,7 @@ public class NotificationController {
 
     @PostMapping("/devices")
     @ResponseStatus(HttpStatus.CREATED)
-    public Map<String, Object> addDevice(HttpServletRequest r, @Valid @RequestBody DeviceTokenRequest req) {
+    public DeviceTokenResponse addDevice(HttpServletRequest r, @Valid @RequestBody DeviceTokenRequest req) {
         return service.addDevice(user(r), req.token(), req.platform());
     }
 

@@ -4,13 +4,13 @@ import com.tssc.backend.entity.DeviceTokenEntity;
 import com.tssc.backend.entity.NotificationEntity;
 import com.tssc.backend.repository.DeviceTokenRepository;
 import com.tssc.backend.repository.NotificationRepository;
+import com.tssc.backend.dto.response.DeviceTokenResponse;
+import com.tssc.backend.dto.response.NotificationResponse;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.NoSuchElementException;
 
 @Service
@@ -24,17 +24,10 @@ public class NotificationService {
     }
 
     @Transactional(readOnly = true)
-    public List<Map<String, Object>> list(String userId) {
-        return notifications.findByUserIdOrderByCreatedAtDesc(userId).stream().map(n -> {
-            Map<String, Object> m = new LinkedHashMap<>();
-            m.put("id", n.getId());
-            m.put("title", n.getTitle());
-            m.put("body", n.getBody());
-            m.put("kind", n.getKind());
-            m.put("read_at", n.getReadAt());
-            m.put("created_at", n.getCreatedAt());
-            return m;
-        }).toList();
+    public List<NotificationResponse> list(String userId) {
+        return notifications.findByUserIdOrderByCreatedAtDesc(userId).stream()
+                .map(n -> new NotificationResponse(n.getId(), n.getTitle(), n.getBody(), n.getKind(),
+                        n.getReadAt(), n.getCreatedAt())).toList();
     }
 
     @Transactional
@@ -47,14 +40,14 @@ public class NotificationService {
     }
 
     @Transactional
-    public Map<String, Object> addDevice(String userId, String token, String platform) {
+    public DeviceTokenResponse addDevice(String userId, String token, String platform) {
         DeviceTokenEntity e = devices.findByUserIdAndToken(userId, token).orElseGet(DeviceTokenEntity::new);
         e.setUserId(userId);
         e.setToken(token);
         e.setPlatform(platform);
         e.setCreatedAt(LocalDateTime.now());
         e = devices.save(e);
-        return Map.of("id", e.getId(), "platform", e.getPlatform());
+        return new DeviceTokenResponse(e.getId(), e.getPlatform());
     }
 
     @Transactional

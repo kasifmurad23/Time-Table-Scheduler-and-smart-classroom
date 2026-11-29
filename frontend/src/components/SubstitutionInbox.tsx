@@ -8,10 +8,13 @@ interface InboxRow {
     request_id: string
     priority: number
     deadline: string
+    lecture_date: string | null
+    reason: string | null
     requester_name: string
     course_code: string
     course_name: string
     section_name: string
+    room_name: string
     day_of_week: number
     period: number
 }
@@ -21,6 +24,7 @@ const DAYS = ['', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 export default function SubstitutionInbox({facultyId}: { facultyId: string }) {
     const [rows, setRows] = useState<InboxRow[]>([])
     const [error, setError] = useState<string | null>(null)
+    const [notice, setNotice] = useState<string | null>(null)
     const [busy, setBusy] = useState<string | null>(null)
     const [loading, setLoading] = useState(true)
 
@@ -51,10 +55,14 @@ export default function SubstitutionInbox({facultyId}: { facultyId: string }) {
 
         setBusy(candId)
         setError(null)
+        setNotice(null)
         try {
             const response = accept ? 'accepted' : 'rejected'
             await api(`/api/substitutions/${requestId}/response`, {method: 'PUT', body: JSON.stringify({response})})
             await tryFinaliseRequest(requestId)
+            setNotice(accept
+                ? 'Your acceptance was recorded. Assignment is finalized after candidate responses are resolved.'
+                : 'Your response was recorded.')
             await load()
         } catch (err) {
             setError(err instanceof Error ? err.message : String(err))
@@ -79,6 +87,7 @@ export default function SubstitutionInbox({facultyId}: { facultyId: string }) {
                     <div>{error}</div>
                 </div>
             )}
+            {notice && <div className="alert alert-success">{notice}</div>}
 
             {rows.length === 0 ? (
                 <div className="card" style={{textAlign: 'center', padding: '3.5rem 1rem'}}>
@@ -159,7 +168,10 @@ export default function SubstitutionInbox({facultyId}: { facultyId: string }) {
                                     </div>
                                     <div className="text-muted" style={{marginTop: '0.25rem', fontSize: '0.78rem'}}>
                                         Section {r.section_name} Â· {DAYS[r.day_of_week]} Period {r.period}
+                                        {r.lecture_date && ` · ${r.lecture_date}`}
+                                        {r.room_name && ` · ${r.room_name}`}
                                     </div>
+                                    {r.reason && <p className="text-muted" style={{margin: '0.55rem 0 0', fontSize: '0.78rem'}}>{r.reason}</p>}
                                 </div>
 
                                 <div style={{display: 'flex', gap: '0.5rem', marginTop: 'auto'}}>
@@ -170,7 +182,7 @@ export default function SubstitutionInbox({facultyId}: { facultyId: string }) {
                                         style={{flex: 1}}
                                     >
                                         <CheckCircleIcon size={14}/>
-                                        <span>{busy === r.candidate_id ? 'Acceptingâ€¦' : 'Accept Session'}</span>
+                                        <span>{busy === r.candidate_id ? 'Acceptingâ€¦' : 'Accept Request'}</span>
                                     </button>
 
                                     <button
@@ -190,4 +202,3 @@ export default function SubstitutionInbox({facultyId}: { facultyId: string }) {
         </div>
     )
 }
-

@@ -1,6 +1,8 @@
 package com.tssc.backend.solver;
 
-import com.tssc.backend.dto.ApiDtos.*;
+import com.tssc.backend.dto.request.ApiDtos.*;
+import com.tssc.backend.dto.response.GenerateResponse;
+import com.tssc.backend.dto.response.TimetableEntryResponse;
 import org.junit.jupiter.api.Test;
 
 import java.util.*;
@@ -18,7 +20,7 @@ class TimetableSolverTest {
 
         Set<String> sectionSlots = new HashSet<>(), roomSlots = new HashSet<>(), facultySlots = new HashSet<>();
         Map<String, Set<String>> sectionTheoryRooms = new HashMap<>();
-        for (TimetableEntry e : response.entries()) {
+        for (TimetableEntryResponse e : response.entries()) {
             assertTrue(sectionSlots.add(e.sectionId() + "/" + e.timeSlotId()), "section clash");
             assertTrue(roomSlots.add(e.roomId() + "/" + e.timeSlotId()), "room clash");
             assertTrue(facultySlots.add(e.facultyId() + "/" + e.timeSlotId()), "faculty clash");
@@ -34,15 +36,58 @@ class TimetableSolverTest {
         GenerateRequest noRoom = demo();
         noRoom.setRooms(List.of(new Room("small", "classroom", 10), new Room("lab", "lab", 10)));
         GenerateResponse roomFailure = solver.solve(noRoom);
-        assertEquals("infeasible", roomFailure.status());
+        assertEquals("missing_input", roomFailure.status());
         assertTrue(roomFailure.message().contains("no suitable room"));
 
         GenerateRequest noFaculty = demo();
         noFaculty.setQualifications(List.of());
         GenerateResponse facultyFailure = solver.solve(noFaculty);
-        assertEquals("infeasible", facultyFailure.status());
+        assertEquals("missing_input", facultyFailure.status());
         assertEquals(List.of("input"), facultyFailure.causes());
         assertTrue(facultyFailure.message().contains("no qualified faculty"));
+    }
+
+    @Test
+    void rejectsEmptySectionsBeforeBuildingOrSolving() {
+        GenerateRequest request = demo();
+        request.setSections(List.of());
+
+        GenerateResponse response = solver.solve(request);
+
+        assertEquals("missing_input", response.status());
+        assertTrue(response.message().contains("No student sections"));
+        assertTrue(response.entries().isEmpty());
+    }
+
+    @Test
+    void requiresInstitutionContextAndAvailableTimeSlots() {
+        GenerateRequest request = demo();
+        request.setInstitutionId(" ");
+        GenerateResponse missingInstitution = solver.solve(request);
+        assertEquals("missing_input", missingInstitution.status());
+        assertTrue(missingInstitution.message().contains("institution"));
+
+        request.setInstitutionId("demo");
+        request.setTimeSlots(List.of());
+        GenerateResponse missingSlots = solver.solve(request);
+        assertEquals("missing_input", missingSlots.status());
+        assertTrue(missingSlots.message().contains("time slots"));
+    }
+
+    @Test
+    void rejectsMissingOrZeroSessionAssignments() {
+        GenerateRequest request = demo();
+        request.setSectionCourses(List.of());
+
+        GenerateResponse missingAssignment = solver.solve(request);
+        assertEquals("missing_input", missingAssignment.status());
+        assertTrue(missingAssignment.message().contains("section-course assignments"));
+
+        request.setSectionCourses(List.of(new SectionCourse("s1", "core", 0), new SectionCourse("s2", "lab", 0)));
+        request.setCourses(List.of(new Course("core", 0, false, false), new Course("lab", 0, true, false)));
+        GenerateResponse noSessions = solver.solve(request);
+        assertEquals("missing_input", noSessions.status());
+        assertTrue(noSessions.message().contains("No schedulable sessions"));
     }
 
     @Test
@@ -70,7 +115,7 @@ class TimetableSolverTest {
         request.setSectionCourses(List.of(new SectionCourse("s1", "core", 1), new SectionCourse("s1", "lab", 1)));
         request.setElectiveBlocks(List.of());
         GenerateResponse response = solver.solve(request);
-        assertEquals("infeasible", response.status());
+        assertEquals("missing_input", response.status());
         assertTrue(response.message().toLowerCase().contains("elective"));
     }
 
@@ -92,17 +137,17 @@ class TimetableSolverTest {
         GenerateResponse response = solver.solve(request);
         assertEquals("ok", response.status(), response.message());
         assertEquals(10, response.entries().size());
-        Map<String, List<TimetableEntry>> bySlot = new HashMap<>();
-        for (TimetableEntry e : response.entries())
+        Map<String, List<TimetableEntryResponse>> bySlot = new HashMap<>();
+        for (TimetableEntryResponse e : response.entries())
             bySlot.computeIfAbsent(e.timeSlotId(), x -> new ArrayList<>()).add(e);
         int labSlots = 0;
-        for (List<TimetableEntry> entries : bySlot.values()) {
-            List<TimetableEntry> labs = entries.stream().filter(e -> e.batch() != null).toList();
+        for (List<TimetableEntryResponse> entries : bySlot.values()) {
+            List<TimetableEntryResponse> labs = entries.stream().filter(e -> e.batch() != null).toList();
             if (!labs.isEmpty()) {
                 labSlots++;
                 assertEquals(2, labs.size());
-                assertEquals(Set.of(1, 2), new HashSet<>(labs.stream().map(TimetableEntry::batch).toList()));
-                assertEquals(2, labs.stream().map(TimetableEntry::courseId).distinct().count());
+                assertEquals(Set.of(1, 2), new HashSet<>(labs.stream().map(TimetableEntryResponse::batch).toList()));
+                assertEquals(2, labs.stream().map(TimetableEntryResponse::courseId).distinct().count());
                 assertTrue(entries.stream().noneMatch(e -> e.batch() == null));
             }
         }
@@ -117,8 +162,8 @@ class TimetableSolverTest {
         request.setTimeSlots(week(4));
         GenerateResponse response = solver.solve(request);
         assertEquals("ok", response.status(), response.message());
-        List<TimetableEntry> core = response.entries().stream().filter(e -> e.courseId().equals("core")).toList();
-        assertEquals(1, core.stream().map(TimetableEntry::facultyId).distinct().count());
+        List<TimetableEntryResponse> core = response.entries().stream().filter(e -> e.courseId().equals("core")).toList();
+        assertEquals(1, core.stream().map(TimetableEntryResponse::facultyId).distinct().count());
         Map<String, Integer> dayBySlot = new HashMap<>();
         for (TimeSlot t : request.getTimeSlots()) dayBySlot.put(t.id(), t.dayOfWeek());
         assertEquals(3, core.stream().map(e -> dayBySlot.get(e.timeSlotId())).distinct().count());
@@ -144,7 +189,7 @@ class TimetableSolverTest {
         Set<Integer> activeDays = new HashSet<>();
         Map<String, Integer> days = new HashMap<>();
         for (TimeSlot t : request.getTimeSlots()) days.put(t.id(), t.dayOfWeek());
-        for (TimetableEntry e : response.entries()) activeDays.add(days.get(e.timeSlotId()));
+        for (TimetableEntryResponse e : response.entries()) activeDays.add(days.get(e.timeSlotId()));
         assertEquals(Set.of(1, 2, 3, 4, 5), activeDays);
     }
 

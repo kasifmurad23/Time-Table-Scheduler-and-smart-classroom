@@ -1,0 +1,8 @@
+ALTER TABLE users
+    ADD COLUMN must_change_password BOOLEAN NOT NULL DEFAULT FALSE,
+    ADD COLUMN temporary_password_used BOOLEAN NOT NULL DEFAULT FALSE,
+    ADD COLUMN auth_version INT NOT NULL DEFAULT 0,
+    ADD COLUMN credential_delivery_pending BOOLEAN NOT NULL DEFAULT FALSE;
+
+ALTER TABLE sections
+    ADD COLUMN access_active BOOLEAN NOT NULL DEFAULT TRUE;

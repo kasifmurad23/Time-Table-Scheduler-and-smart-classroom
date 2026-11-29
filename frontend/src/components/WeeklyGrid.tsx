@@ -13,7 +13,7 @@ export interface GridEntry {
     is_elective: boolean
     batch?: number | null
     substitution?: {
-        status: 'open' | 'assigned' | 'unfilled' | 'expired'
+        status: 'open' | 'assigned' | 'unfilled' | 'expired' | 'pending_admin'
         substitute_name?: string | null
         requester_name?: string | null
         role?: 'requester' | 'covering'
@@ -179,6 +179,7 @@ export default function WeeklyGrid({
                                             {slotEntries.map((e) => {
                                                 const isCovering = e.substitution?.role === 'covering'
                                                 const isSubPending = e.substitution?.status === 'open'
+                                                    || e.substitution?.status === 'pending_admin'
                                                 const isSubAssigned = e.substitution?.status === 'assigned'
                                                 const isSubExpired =
                                                     e.substitution?.status === 'unfilled' || e.substitution?.status === 'expired'
@@ -232,9 +233,9 @@ export default function WeeklyGrid({
                                                                             color: '#854d0e',
                                                                             fontWeight: 700,
                                                                         }}
-                                                                        title="Substitution dispatched - Pending peer confirmation"
+                                                                        title="Substitution request is awaiting resolution"
                                                                     >
-                                      Sub Pending
+                                      {e.substitution?.status === 'pending_admin' ? 'Admin Pending' : 'Sub Pending'}
                                     </span>
                                                                 )}
                                                                 {!isCovering && isSubAssigned && (

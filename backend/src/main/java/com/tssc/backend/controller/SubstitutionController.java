@@ -2,6 +2,13 @@ package com.tssc.backend.controller;
 
 import com.tssc.backend.dto.request.CandidateResponseRequest;
 import com.tssc.backend.dto.request.CreateSubstitutionRequest;
+import com.tssc.backend.dto.response.CandidateResponseResult;
+import com.tssc.backend.dto.response.CoveringSubstitutionResponse;
+import com.tssc.backend.dto.response.MySubstitutionResponse;
+import com.tssc.backend.dto.response.SubstitutionCreateResponse;
+import com.tssc.backend.dto.response.SubstitutionInboxResponse;
+import com.tssc.backend.dto.response.SubstitutionResolutionResponse;
+import com.tssc.backend.dto.response.SubstitutionSweepResponse;
 import com.tssc.backend.entity.AppUser;
 import com.tssc.backend.repository.AppUserRepository;
 import com.tssc.backend.service.SubstitutionService;
@@ -12,7 +19,6 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
-import java.util.Map;
 import java.util.NoSuchElementException;
 
 @RestController
@@ -36,37 +42,37 @@ public class SubstitutionController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    public Map<String, Object> create(HttpServletRequest req, @Valid @RequestBody CreateSubstitutionRequest body) {
-        return service.create(faculty(req), body.entryId(), body.reason());
+    public SubstitutionCreateResponse create(HttpServletRequest req, @Valid @RequestBody CreateSubstitutionRequest body) {
+        return service.create(faculty(req), body.entryId(), body.lectureDate(), body.reason());
     }
 
     @GetMapping("/mine")
-    public List<Map<String, Object>> mine(HttpServletRequest req) {
+    public List<MySubstitutionResponse> mine(HttpServletRequest req) {
         return service.myRequests(faculty(req));
     }
 
     @GetMapping("/covering")
-    public List<Map<String, Object>> covering(HttpServletRequest req) {
+    public List<CoveringSubstitutionResponse> covering(HttpServletRequest req) {
         return service.covering(faculty(req));
     }
 
     @GetMapping("/inbox")
-    public List<Map<String, Object>> inbox(HttpServletRequest req) {
+    public List<SubstitutionInboxResponse> inbox(HttpServletRequest req) {
         return service.inbox(faculty(req));
     }
 
     @PutMapping("/{id}/response")
-    public Map<String, Object> respond(HttpServletRequest req, @PathVariable String id, @Valid @RequestBody CandidateResponseRequest body) {
+    public CandidateResponseResult respond(HttpServletRequest req, @PathVariable String id, @Valid @RequestBody CandidateResponseRequest body) {
         return service.respond(faculty(req), id, body.response());
     }
 
     @PostMapping("/{id}/resolve")
-    public Map<String, Object> resolve(HttpServletRequest req, @PathVariable String id) {
-        return Map.of("resolved", service.resolveIfInvolved(faculty(req), id));
+    public SubstitutionResolutionResponse resolve(HttpServletRequest req, @PathVariable String id) {
+        return new SubstitutionResolutionResponse(service.resolveIfInvolved(faculty(req), id));
     }
 
     @PostMapping("/sweep")
-    public Map<String, Object> sweep() {
-        return Map.of("resolved_count", service.sweep());
+    public SubstitutionSweepResponse sweep() {
+        return new SubstitutionSweepResponse(service.sweep());
     }
 }

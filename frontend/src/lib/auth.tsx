@@ -1,6 +1,6 @@
 import type {ReactNode} from 'react'
 import {createContext, useContext, useEffect, useState} from 'react'
-import {Navigate} from 'react-router-dom'
+import {Navigate, useLocation} from 'react-router-dom'
 import {api, refreshLogin, setAccessToken} from './api'
 
 export type Role = 'admin' | 'faculty' | 'student'
@@ -9,7 +9,8 @@ export interface Profile {
     user_id: string;
     role: Role;
     faculty_id: string | null;
-    section_id: string | null
+    section_id: string | null;
+    must_change_password: boolean
 }
 
 interface Session {
@@ -37,7 +38,10 @@ export function AuthProvider({children}: { children: ReactNode }) {
         refreshLogin().then((u: any) => {
             if (!live) return;
             setSession(u ? {user: {id: u.id, email: u.email}} : null);
-            setProfile(u ? {user_id: u.id, role: u.role, faculty_id: u.faculty_id, section_id: u.section_id} : null);
+            setProfile(u ? {
+                user_id: u.id, role: u.role, faculty_id: u.faculty_id,
+                section_id: u.section_id, must_change_password: u.must_change_password ?? false
+            } : null);
             setLoading(false)
         });
         return () => {
@@ -47,7 +51,10 @@ export function AuthProvider({children}: { children: ReactNode }) {
 
     function acceptLogin(u: any) {
         setSession({user: {id: u.id, email: u.email}});
-        setProfile({user_id: u.id, role: u.role, faculty_id: u.faculty_id, section_id: u.section_id})
+        setProfile({
+            user_id: u.id, role: u.role, faculty_id: u.faculty_id,
+            section_id: u.section_id, must_change_password: u.must_change_password ?? false
+        })
     }
 
     async function signOut() {
@@ -67,10 +74,18 @@ export function useAuth() {
     return useContext(AuthCtx)
 }
 
-export function RequireRole({roles, children}: { roles: Role[]; children: JSX.Element }) {
+export function RequireRole({roles, children, allowPasswordChange = false}: {
+    roles: Role[];
+    children: JSX.Element;
+    allowPasswordChange?: boolean
+}) {
     const {session, profile, loading} = useAuth();
+    const location = useLocation().pathname
     if (loading) return <p>Loading…</p>;
     if (!session) return <Navigate to="/login" replace/>;
     if (!profile || !roles.includes(profile.role)) return <Navigate to="/" replace/>;
+    if (profile.role === 'faculty' && profile.must_change_password && !allowPasswordChange
+        && location !== '/faculty/change-password')
+        return <Navigate to="/faculty/change-password" replace/>;
     return children
 }

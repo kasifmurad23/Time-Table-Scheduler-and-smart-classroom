@@ -5,6 +5,14 @@ import com.tssc.backend.dto.request.TimetableEntryRequest;
 import com.tssc.backend.entity.TimetableEntryEntity;
 import com.tssc.backend.entity.TimetableVersionEntity;
 import com.tssc.backend.repository.*;
+import com.tssc.backend.dto.response.TimetableDetailsResponse;
+import com.tssc.backend.dto.response.TimetableEntryDetailsResponse;
+import com.tssc.backend.dto.response.TimetableEntryDetailsResponse.CourseLabel;
+import com.tssc.backend.dto.response.TimetableEntryDetailsResponse.FacultyLabel;
+import com.tssc.backend.dto.response.TimetableEntryDetailsResponse.RoomLabel;
+import com.tssc.backend.dto.response.TimetableEntryDetailsResponse.SectionLabel;
+import com.tssc.backend.dto.response.TimetableEntryDetailsResponse.TimeSlotLabel;
+import com.tssc.backend.dto.response.TimetableVersionResponse;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -35,7 +43,7 @@ public class TimetableService {
     }
 
     @Transactional
-    public Map<String, Object> create(CreateTimetableVersionRequest req, String userId) {
+    public TimetableVersionResponse create(CreateTimetableVersionRequest req, String userId) {
         if (!institutions.existsById(req.institutionId())) throw new NoSuchElementException("Institution not found");
         TimetableVersionEntity v = new TimetableVersionEntity();
         v.setInstitutionId(req.institutionId());
@@ -46,8 +54,26 @@ public class TimetableService {
         return versionMap(versions.save(v));
     }
 
+    @Transactional(readOnly = true)
+    public boolean institutionExists(String institutionId) {
+        return institutionId != null && institutions.existsById(institutionId);
+    }
+
     @Transactional
-    public List<Map<String, Object>> addEntries(String versionId, List<TimetableEntryRequest> request) {
+    public TimetableVersionResponse createGenerated(CreateTimetableVersionRequest versionRequest,
+                                                     List<TimetableEntryRequest> entryRequests,
+                                                     String userId) {
+        if (entryRequests == null || entryRequests.isEmpty())
+            throw new IllegalArgumentException("A generated timetable must contain at least one session");
+        TimetableVersionResponse version = create(versionRequest, userId);
+        List<TimetableEntryDetailsResponse> savedEntries = addEntries(version.id(), entryRequests);
+        if (savedEntries.size() != entryRequests.size())
+            throw new IllegalStateException("Not all generated timetable sessions were persisted");
+        return version;
+    }
+
+    @Transactional
+    public List<TimetableEntryDetailsResponse> addEntries(String versionId, List<TimetableEntryRequest> request) {
         TimetableVersionEntity version = versions.findById(versionId).orElseThrow(() -> new NoSuchElementException("Timetable version not found"));
         if (!"draft".equals(version.getStatus()))
             throw new IllegalStateException("Entries can only be added to a draft version");
@@ -73,28 +99,28 @@ public class TimetableService {
     }
 
     @Transactional(readOnly = true)
-    public List<Map<String, Object>> list(boolean admin) {
+    public List<TimetableVersionResponse> list(boolean admin) {
         return (admin ? versions.findAll(Sort.by(Sort.Direction.DESC, "createdAt")) : versions.findByStatusOrderByCreatedAtDesc("published")).stream().map(this::versionMap).toList();
     }
 
     @Transactional(readOnly = true)
-    public List<Map<String, Object>> facultyEntries(String facultyId) {
+    public List<TimetableEntryDetailsResponse> facultyEntries(String facultyId) {
         TimetableVersionEntity v = versions.findByStatusOrderByCreatedAtDesc("published").stream().findFirst().orElseThrow(() -> new IllegalStateException("No published timetable currently active."));
         return entries.findByVersionId(v.getId()).stream().filter(e -> facultyId.equals(e.getFacultyId())).map(this::entryMap).toList();
     }
 
     @Transactional(readOnly = true)
-    public Map<String, Object> get(String id, boolean admin) {
+    public TimetableDetailsResponse get(String id, boolean admin) {
         TimetableVersionEntity v = versions.findById(id).orElseThrow(() -> new NoSuchElementException("Timetable version not found"));
         if (!admin && !"published".equals(v.getStatus()))
             throw new NoSuchElementException("Timetable version not found");
-        Map<String, Object> m = versionMap(v);
-        m.put("entries", entries.findByVersionId(id).stream().map(this::entryMap).toList());
-        return m;
+        return new TimetableDetailsResponse(v.getId(), v.getInstitutionId(), v.getStatus(), v.getCreatedBy(),
+                v.getCreatedAt(), v.getPublishedAt(), v.getViolations() == null ? Map.of() : v.getViolations(),
+                entries.findByVersionId(id).stream().map(this::entryMap).toList());
     }
 
     @Transactional
-    public Map<String, Object> publish(String id, String status) {
+    public TimetableVersionResponse publish(String id, String status) {
         TimetableVersionEntity v = versions.findById(id).orElseThrow(() -> new NoSuchElementException("Timetable version not found"));
         if ("published".equals(status)) {
             for (var old : versions.findByInstitutionIdAndStatus(v.getInstitutionId(), "published")) {
@@ -116,34 +142,24 @@ public class TimetableService {
         if (!ok) throw new NoSuchElementException(kind + " not found");
     }
 
-    private Map<String, Object> versionMap(TimetableVersionEntity v) {
-        Map<String, Object> m = new LinkedHashMap<>();
-        m.put("id", v.getId());
-        m.put("institution_id", v.getInstitutionId());
-        m.put("status", v.getStatus());
-        m.put("created_by", v.getCreatedBy());
-        m.put("created_at", v.getCreatedAt());
-        m.put("published_at", v.getPublishedAt());
-        m.put("violations", v.getViolations() == null ? Map.of() : v.getViolations());
-        return m;
+    private TimetableVersionResponse versionMap(TimetableVersionEntity v) {
+        return new TimetableVersionResponse(v.getId(), v.getInstitutionId(), v.getStatus(), v.getCreatedBy(),
+                v.getCreatedAt(), v.getPublishedAt(), v.getViolations() == null ? Map.of() : v.getViolations());
     }
 
-    private Map<String, Object> entryMap(TimetableEntryEntity e) {
-        Map<String, Object> m = new LinkedHashMap<>();
-        m.put("id", e.getId());
-        m.put("version_id", e.getVersionId());
-        m.put("section_id", e.getSectionId());
-        m.put("course_id", e.getCourseId());
-        m.put("faculty_id", e.getFacultyId());
-        m.put("room_id", e.getRoomId());
-        m.put("time_slot_id", e.getTimeSlotId());
-        m.put("batch", e.getBatch());
-        m.put("is_elective", e.getIsElective());
-        m.put("sections", sections.findById(e.getSectionId()).map(s -> Map.of("id", s.getId(), "name", s.getName(), "semester", s.getSemester())).orElse(null));
-        m.put("courses", courses.findById(e.getCourseId()).map(c -> Map.of("id", c.getId(), "code", c.getCode(), "name", c.getName())).orElse(null));
-        m.put("faculty", faculty.findById(e.getFacultyId()).map(f -> Map.of("id", f.getId(), "name", f.getName(), "email", f.getEmail())).orElse(null));
-        m.put("rooms", rooms.findById(e.getRoomId()).map(r -> Map.of("id", r.getId(), "name", r.getName(), "room_type", r.getRoomType())).orElse(null));
-        m.put("time_slots", slots.findById(e.getTimeSlotId()).map(t -> Map.of("id", t.getId(), "day_of_week", t.getDayOfWeek(), "period", t.getPeriod(), "starts_at", t.getStartsAt(), "ends_at", t.getEndsAt())).orElse(null));
-        return m;
+    private TimetableEntryDetailsResponse entryMap(TimetableEntryEntity e) {
+        SectionLabel section = sections.findById(e.getSectionId())
+                .map(s -> new SectionLabel(s.getId(), s.getName(), s.getSemester())).orElse(null);
+        CourseLabel course = courses.findById(e.getCourseId())
+                .map(c -> new CourseLabel(c.getId(), c.getCode(), c.getName())).orElse(null);
+        FacultyLabel teacher = faculty.findById(e.getFacultyId())
+                .map(f -> new FacultyLabel(f.getId(), f.getName(), f.getEmail())).orElse(null);
+        RoomLabel room = rooms.findById(e.getRoomId())
+                .map(r -> new RoomLabel(r.getId(), r.getName(), r.getRoomType())).orElse(null);
+        TimeSlotLabel timeSlot = slots.findById(e.getTimeSlotId())
+                .map(t -> new TimeSlotLabel(t.getId(), t.getDayOfWeek(), t.getPeriod(), t.getStartsAt(), t.getEndsAt())).orElse(null);
+        return new TimetableEntryDetailsResponse(e.getId(), e.getVersionId(), e.getSectionId(), e.getCourseId(),
+                e.getFacultyId(), e.getRoomId(), e.getTimeSlotId(), e.getBatch(), e.getIsElective(),
+                section, course, teacher, room, timeSlot);
     }
 }

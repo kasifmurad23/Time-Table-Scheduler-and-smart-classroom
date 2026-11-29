@@ -43,6 +43,8 @@ export interface EntityDef {
     label: string
     singular: string
     fields: EntityField[]
+    endpointPath?: string
+    readOnly?: boolean
     orderBy?: OrderRule[]
 }
 
@@ -56,10 +58,19 @@ const DAYS = [
 
 export const ENTITIES: EntityDef[] = [
     {
+        name: 'institutions',
+        label: 'Institutions',
+        singular: 'Institution',
+        fields: [{name: 'name', label: 'Name', type: 'text', required: true}],
+    },
+    {
         name: 'departments',
         label: 'Departments',
         singular: 'Department',
-        fields: [{name: 'name', label: 'Name', type: 'text', required: true}],
+        fields: [
+            {name: 'institution_id', label: 'Institution', type: 'select', reference: 'institutions', required: true},
+            {name: 'name', label: 'Name', type: 'text', required: true},
+        ],
     },
     {
         name: 'programs',
@@ -71,17 +82,41 @@ export const ENTITIES: EntityDef[] = [
         ],
     },
     {
+        name: 'academic-schemes',
+        label: 'Academic schemes',
+        singular: 'Academic scheme',
+        endpointPath: '/api/admin/academic-schemes',
+        readOnly: true,
+        fields: [
+            {name: 'program_id', label: 'Program', type: 'select', reference: 'programs'},
+            {name: 'scheme_year', label: 'Scheme year', type: 'text'},
+            {name: 'title', label: 'Title', type: 'text'},
+            {name: 'verification_status', label: 'Verification status', type: 'text'},
+        ],
+    },
+    {
         name: 'sections',
         label: 'Sections',
         singular: 'Section',
         fields: [
             {name: 'name', label: 'Name', type: 'text', required: true},
-            {name: 'code', label: 'Section Code (e.g. BTCS27H)', type: 'text', required: false},
-            {name: 'passkey', label: 'Passkey', type: 'text', required: false},
             {name: 'program_id', label: 'Program', type: 'select', reference: 'programs', required: true},
             {name: 'semester', label: 'Semester', type: 'number', required: true},
             {name: 'strength', label: 'Strength', type: 'number', required: true},
             {name: 'batch_count', label: 'Lab Batches', type: 'number', required: false},
+        ],
+    },
+    {
+        name: 'student-batches',
+        label: 'Student batches',
+        singular: 'Student batch',
+        endpointPath: '/api/admin/student-batches',
+        readOnly: true,
+        fields: [
+            {name: 'academic_scheme_id', label: 'Academic scheme', type: 'select', reference: 'academic-schemes'},
+            {name: 'admission_year', label: 'Admission year', type: 'number'},
+            {name: 'label', label: 'Batch label', type: 'text'},
+            {name: 'verification_status', label: 'Verification status', type: 'text'},
         ],
     },
     {
@@ -152,6 +187,15 @@ export const ENTITIES: EntityDef[] = [
         ],
     },
     {
+        name: 'substitution_eligibility',
+        label: 'Substitute eligibility',
+        singular: 'Substitute eligibility rule',
+        fields: [
+            {name: 'faculty_id', label: 'Faculty member', type: 'select', reference: 'faculty', required: true},
+            {name: 'course_id', label: 'Course they may cover', type: 'select', reference: 'courses', required: true},
+        ],
+    },
+    {
         name: 'time_slots',
         label: 'Time slots',
         singular: 'Time slot',
@@ -192,8 +236,12 @@ export function getEntity(name: string): EntityDef | undefined {
     return ENTITIES.find((e) => e.name === name)
 }
 
-/** Human label for a referenced row (prefers code, then name). */
+/** Human label for a referenced row (prefers code, title, then name). */
 export function refLabel(row: Record<string, unknown>): string {
     if (typeof row.code === 'string' && row.code) return `${row.code} — ${String(row.name ?? '')}`
+    if (typeof row.title === 'string' && row.title) {
+        return [row.scheme_year, row.title].filter(Boolean).join(' — ')
+    }
+    if (typeof row.label === 'string' && row.label) return row.label
     return String(row.name ?? row.id ?? '')
 }

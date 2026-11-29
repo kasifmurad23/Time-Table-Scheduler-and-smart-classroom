@@ -1,612 +1,321 @@
-﻿import {useEffect, useState} from 'react'
+import {useCallback, useEffect, useMemo, useState} from 'react'
 import {Link} from 'react-router-dom'
-import {ENTITIES} from '../lib/entities'
 import {api} from '../lib/api'
-import SectionPasskeyManager from '../components/SectionPasskeyManager'
-import FacultyAccountManager from '../components/FacultyAccountManager'
+import {ENTITIES, EntityDef} from '../lib/entities'
 import {
     AlertTriangleIcon,
     ArrowRightIcon,
     BookOpenIcon,
+    CalendarIcon,
     CheckCircleIcon,
     ClockIcon,
     InboxIcon,
     LayersIcon,
     RefreshIcon,
     SparklesIcon,
-    TrashIcon,
     UsersIcon,
-    XIcon,
 } from '../components/Icons'
 
-interface Stats {
-    departments: number
-    programs: number
-    sections: number
-    courses: number
-    faculty: number
-    rooms: number
+interface TimetableVersion {
+    id: string
+    status: 'draft' | 'published' | 'archived'
+    created_at: string
+    published_at: string | null
+    violations?: Record<string, unknown> | null
 }
 
-interface DispatchedRequest {
+interface DashboardRequest {
     id: string
     created_at: string
-    status: 'open' | 'assigned' | 'unfilled' | 'expired'
-    reason: string | null
+    status: 'open' | 'assigned' | 'unfilled' | 'expired' | 'pending_admin'
     deadline: string
     requester_name: string
-    requester_email: string
-    assigned_name: string | null
     course_code: string
     course_name: string
     section_name: string
-    day_of_week: number
+    lecture_date: string | null
     period: number
     starts_at: string
-    ends_at: string
     candidates: {
         faculty_id: string
         faculty_name: string
         priority: number
         response: string
-        responded_at: string | null
+        currently_eligible: boolean
+        weekly_load: number | null
     }[]
 }
 
-const DAY_NAMES = ['', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
+const SUMMARY_ENTITIES = [
+    {key: 'institutions', label: 'Institutions', icon: <LayersIcon size={18}/>},
+    {key: 'departments', label: 'Departments', icon: <LayersIcon size={18}/>},
+    {key: 'programs', label: 'Programs', icon: <BookOpenIcon size={18}/>},
+    {key: 'courses', label: 'Courses', icon: <BookOpenIcon size={18}/>},
+    {key: 'faculty', label: 'Faculty', icon: <UsersIcon size={18}/>},
+    {key: 'sections', label: 'Sections', icon: <UsersIcon size={18}/>},
+    {key: 'academic-schemes', label: 'Academic schemes', icon: <LayersIcon size={18}/>},
+    {key: 'student-batches', label: 'Student batches', icon: <UsersIcon size={18}/>},
+]
+
+function endpointFor(def: EntityDef) {
+    return def.endpointPath ?? `/api/admin/${def.name}`
+}
+
+function statusClass(status: DashboardRequest['status']) {
+    if (status === 'assigned') return 'badge-success'
+    if (status === 'pending_admin') return 'badge-warning'
+    if (status === 'open') return 'badge-primary'
+    return 'badge-neutral'
+}
 
 export default function AdminDashboard() {
-    const [stats, setStats] = useState<Stats>({
-        departments: 0,
-        programs: 0,
-        sections: 0,
-        courses: 0,
-        faculty: 0,
-        rooms: 0,
-    })
-    const [substitutions, setSubstitutions] = useState<DispatchedRequest[]>([])
+    const [counts, setCounts] = useState<Record<string, number>>({})
+    const [versions, setVersions] = useState<TimetableVersion[]>([])
+    const [requests, setRequests] = useState<DashboardRequest[]>([])
     const [loading, setLoading] = useState(true)
-    const [subsLoading, setSubsLoading] = useState(true)
+    const [substitutionsLoading, setSubstitutionsLoading] = useState(true)
+    const [error, setError] = useState<string | null>(null)
+    const [dataError, setDataError] = useState<string | null>(null)
+    const [substitutionError, setSubstitutionError] = useState<string | null>(null)
+    const [actionBusy, setActionBusy] = useState(false)
+    const [notice, setNotice] = useState<string | null>(null)
 
-    async function loadStats() {
-        try {
-            const [dept, prog, sec, crs, fac, rms] = await Promise.all([
-                api<any[]>('/api/admin/departments'), api<any[]>('/api/admin/programs'), api<any[]>('/api/admin/sections'), api<any[]>('/api/admin/courses'), api<any[]>('/api/admin/faculty'), api<any[]>('/api/admin/rooms'),
-            ])
-            setStats({
-                departments: dept.length,
-                programs: prog.length,
-                sections: sec.length,
-                courses: crs.length,
-                faculty: fac.length,
-                rooms: rms.length
-            })
-        } catch {
-            /* non-fatal */
-        } finally {
-            setLoading(false)
-        }
-    }
-
-    async function handleClearAllSubstitutions() {
-        if (!window.confirm('Are you sure you want to delete all substitution requests, candidate logs, and penalties?')) return
-        setSubsLoading(true)
-        try {
-            await api('/api/admin/substitutions', {method: 'DELETE'})
-            await loadSubstitutions()
-        } catch (err) {
-            console.error('Failed to clear substitutions:', err)
-        } finally {
-            setSubsLoading(false)
-        }
-    }
-
-    async function loadSubstitutions() {
-        setSubsLoading(true)
-        try {
-            const formatted = await api<DispatchedRequest[]>('/api/admin/substitutions')
-            setSubstitutions(formatted)
-        } catch (err) {
-            console.warn('Substitutions loading exception:', err)
-        } finally {
-            setSubsLoading(false)
-        }
-    }
-
-    useEffect(() => {
-        loadStats()
-        loadSubstitutions()
+    const refresh = useCallback(async () => {
+        setLoading(true)
+        const [countResults, timetableResult] = await Promise.all([
+            Promise.all(SUMMARY_ENTITIES.map(async (summary) => {
+                const def = ENTITIES.find((entity) => entity.name === summary.key)
+                if (!def) return {key: summary.key, count: null}
+                try {
+                    const rows = await api<unknown[]>(endpointFor(def))
+                    return {key: summary.key, count: rows.length, error: null}
+                } catch (cause) {
+                    return {
+                        key: summary.key,
+                        count: null,
+                        error: cause instanceof Error ? cause.message : String(cause),
+                    }
+                }
+            })),
+            api<TimetableVersion[]>('/api/timetables')
+                .then((data) => ({data, error: null}))
+                .catch((cause: unknown) => ({
+                    data: [] as TimetableVersion[],
+                    error: cause instanceof Error ? cause.message : String(cause),
+                })),
+        ])
+        setCounts(Object.fromEntries(countResults.filter((item) => item.count !== null)
+            .map((item) => [item.key, item.count as number])))
+        const missingCounts = countResults.filter((item) => item.error).map((item) => item.key)
+        setDataError(missingCounts.length ? `Could not load counts for: ${missingCounts.join(', ')}.` : null)
+        setError(timetableResult.error)
+        setVersions(timetableResult.data)
+        setLoading(false)
     }, [])
 
+    const refreshSubstitutions = useCallback(async () => {
+        setSubstitutionsLoading(true)
+        try {
+            setRequests(await api<DashboardRequest[]>('/api/admin/substitutions'))
+            setSubstitutionError(null)
+        } catch (cause) {
+            setSubstitutionError(cause instanceof Error ? cause.message : String(cause))
+        } finally {
+            setSubstitutionsLoading(false)
+        }
+    }, [])
+
+    useEffect(() => {
+        void refresh()
+        void refreshSubstitutions()
+    }, [refresh, refreshSubstitutions])
+
+    const activeRequests = useMemo(() => requests
+        .filter((request) => request.status === 'open' || request.status === 'pending_admin')
+        .sort((a, b) => Date.parse(a.deadline) - Date.parse(b.deadline)), [requests])
+    const requestCounts = requests.reduce<Record<string, number>>((acc, request) => {
+        acc[request.status] = (acc[request.status] ?? 0) + 1
+        return acc
+    }, {})
+    const drafts = versions.filter((version) => version.status === 'draft')
+        .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))
+    const published = versions.filter((version) => version.status === 'published')
+        .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))[0]
+    const latestDraft = drafts[0]
+    const latestVersion = [...versions].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))[0]
+    const reportedConflicts = latestVersion?.violations
+        ? ['hard_conflicts', 'conflict_count', 'conflicts'].find((key) =>
+            typeof latestVersion.violations?.[key] === 'number')
+        : undefined
+
+    async function publishDraft() {
+        if (!latestDraft) return
+        setActionBusy(true)
+        setNotice(null)
+        setError(null)
+        try {
+            await api(`/api/admin/timetables/${latestDraft.id}`, {
+                method: 'PATCH',
+                body: JSON.stringify({status: 'published'}),
+            })
+            setNotice('The latest draft has been published.')
+            await refresh()
+        } catch (cause) {
+            setError(cause instanceof Error ? cause.message : String(cause))
+        } finally {
+            setActionBusy(false)
+        }
+    }
+
     return (
-        <div>
-            <div className="page-header">
+        <div className="admin-dashboard">
+            <header className="page-header admin-dashboard-header">
                 <div>
-                    <h1 className="page-title">
-                        <LayersIcon size={28} style={{color: 'var(--primary-600)'}}/>
-                        <span>Administrator Control Center</span>
-                    </h1>
-                    <p className="page-subtitle">
-                        Configure institutional entities, trigger conflict-free CP-SAT timetable generation, and oversee
-                        real-time faculty substitutions.
-                    </p>
+                    <p className="eyebrow">Workspace / Overview</p>
+                    <h1 className="page-title"><LayersIcon size={25}/><span>Admin Overview</span></h1>
+                    <p className="page-subtitle">A concise view of timetable operations and campus activity.</p>
                 </div>
                 <div className="page-header-actions">
-                    <button
-                        onClick={() => {
-                            loadStats()
-                            loadSubstitutions()
-                        }}
-                        className="btn btn-secondary"
-                        title="Refresh Dashboard"
-                    >
-                        <RefreshIcon size={16}/>
-                        <span>Refresh</span>
+                    <button className="btn btn-secondary" type="button" onClick={() => {
+                        void refresh()
+                        void refreshSubstitutions()
+                    }}>
+                        <RefreshIcon size={15}/><span>Refresh</span>
                     </button>
                     <Link to="/admin/generate" className="btn btn-primary">
-                        <SparklesIcon size={16}/>
-                        <span>Generate Timetable</span>
+                        <SparklesIcon size={16}/><span>Generate timetable</span>
                     </Link>
                 </div>
-            </div>
+            </header>
 
-            {/* Institutional Overview Metrics */}
-            <div className="grid-3" style={{marginBottom: '2rem'}}>
-                <div className="stat-card">
-                    <div className="stat-icon indigo">
-                        <BookOpenIcon size={24}/>
-                    </div>
-                    <div>
-                        <div className="stat-value">{loading ? 'â€¦' : stats.courses}</div>
-                        <div className="stat-label">Active Courses</div>
-                    </div>
-                </div>
+            {error && <div className="alert alert-danger" role="alert">Could not load timetable versions: {error}</div>}
+            {dataError && <div className="alert alert-warning" role="status">{dataError} Unavailable values are shown as dashes.</div>}
+            {notice && <div className="alert alert-success" role="status"><CheckCircleIcon size={16}/>{notice}</div>}
 
-                <div className="stat-card">
-                    <div className="stat-icon emerald">
-                        <UsersIcon size={24}/>
-                    </div>
-                    <div>
-                        <div className="stat-value">{loading ? 'â€¦' : stats.faculty}</div>
-                        <div className="stat-label">Faculty Members</div>
-                    </div>
-                </div>
-
-                <div className="stat-card">
-                    <div className="stat-icon amber">
-                        <LayersIcon size={24}/>
-                    </div>
-                    <div>
-                        <div className="stat-value">{loading ? 'â€¦' : stats.sections}</div>
-                        <div className="stat-label">Student Sections</div>
-                    </div>
-                </div>
-            </div>
-
-            {/* Real-Time Dispatched Substitutions Monitor */}
-            <div className="card" style={{marginBottom: '2.5rem'}}>
-                <div className="card-header">
-                    <div className="flex items-center gap-2">
-                        <div
-                            style={{
-                                width: 32,
-                                height: 32,
-                                borderRadius: '8px',
-                                background: 'var(--primary-50)',
-                                color: 'var(--primary-600)',
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                            }}
-                        >
-                            <InboxIcon size={18}/>
-                        </div>
-                        <div>
-                            <h2 className="card-title" style={{margin: 0}}>
-                                Dispatched Faculty Substitution Monitor
-                            </h2>
-                            <p style={{margin: 0, fontSize: '0.82rem', color: 'var(--text-muted)'}}>
-                                Real-time audit of leaves, target lecture slots, and recipient faculty candidate
-                                dispatches.
-                            </p>
-                        </div>
-                    </div>
-                    <div className="flex items-center gap-2">
-            <span className="badge badge-neutral">
-              {substitutions.length} Recorded Requests
-            </span>
-                        {substitutions.length > 0 && (
-                            <button
-                                onClick={handleClearAllSubstitutions}
-                                className="btn btn-secondary btn-sm"
-                                style={{color: '#dc2626', borderColor: '#fca5a5'}}
-                                title="Delete all substitution requests from database"
-                            >
-                                <TrashIcon size={14}/>
-                                <span>Clear All Requests</span>
-                            </button>
-                        )}
-                    </div>
-                </div>
-
-                {subsLoading ? (
-                    <div style={{padding: '2rem', textAlign: 'center', color: 'var(--text-muted)'}}>
-                        Loading live substitution dispatches...
-                    </div>
-                ) : substitutions.length === 0 ? (
-                    <div style={{padding: '2.5rem', textAlign: 'center', color: 'var(--text-muted)'}}>
-                        <InboxIcon size={32} style={{margin: '0 auto 0.75rem', opacity: 0.4}}/>
-                        <div style={{fontWeight: 600}}>No faculty substitution requests dispatched yet.</div>
-                        <div style={{fontSize: '0.85rem', marginTop: 4}}>
-                            When faculty raise substitution requests, their assigned sessions and candidate pools will
-                            appear here.
-                        </div>
-                    </div>
-                ) : (
-                    <div className="table-responsive">
-                        <table className="table">
-                            <thead>
-                            <tr>
-                                <th>Status</th>
-                                <th>Requester</th>
-                                <th>Course &amp; Section</th>
-                                <th>Scheduled Slot</th>
-                                <th>Candidate Pool &amp; Responses</th>
-                            </tr>
-                            </thead>
-                            <tbody>
-                            {substitutions.map((sub) => {
-                                const isAssigned = sub.status === 'assigned'
-                                const isUnfilled = sub.status === 'unfilled'
-                                const isOpen = sub.status === 'open'
-
-                                return (
-                                    <tr key={sub.id}>
-                                        {/* Status */}
-                                        <td style={{verticalAlign: 'top', minWidth: 120}}>
-                        <span
-                            className={`badge ${
-                                isAssigned
-                                    ? 'badge-success'
-                                    : isUnfilled
-                                        ? 'badge-danger'
-                                        : isOpen
-                                            ? 'badge-primary'
-                                            : 'badge-neutral'
-                            }`}
-                            style={{textTransform: 'capitalize'}}
-                        >
-                          {isOpen && (
-                              <span
-                                  style={{
-                                      width: 6,
-                                      height: 6,
-                                      borderRadius: '50%',
-                                      backgroundColor: 'currentColor',
-                                      marginRight: 5,
-                                      display: 'inline-block',
-                                  }}
-                              />
-                          )}
-                            {sub.status}
-                        </span>
-
-                                            {isAssigned && sub.assigned_name && (
-                                                <div
-                                                    style={{
-                                                        marginTop: 6,
-                                                        fontSize: '0.78rem',
-                                                        color: 'var(--emerald-700)',
-                                                        fontWeight: 600,
-                                                    }}
-                                                >
-                                                    âœ“ Taken by: {sub.assigned_name}
-                                                </div>
-                                            )}
-                                            <div
-                                                style={{
-                                                    marginTop: 4,
-                                                    fontSize: '0.72rem',
-                                                    color: 'var(--text-subtle)',
-                                                }}
-                                            >
-                                                {new Date(sub.created_at).toLocaleDateString(undefined, {
-                                                    month: 'short',
-                                                    day: 'numeric',
-                                                    hour: '2-digit',
-                                                    minute: '2-digit',
-                                                })}
-                                            </div>
-                                        </td>
-
-                                        {/* Requester */}
-                                        <td style={{verticalAlign: 'top', minWidth: 160}}>
-                                            <div style={{fontWeight: 700, color: 'var(--slate-900)'}}>
-                                                {sub.requester_name}
-                                            </div>
-                                            {sub.requester_email && (
-                                                <div style={{fontSize: '0.78rem', color: 'var(--text-muted)'}}>
-                                                    {sub.requester_email}
-                                                </div>
-                                            )}
-                                            {sub.reason && (
-                                                <div
-                                                    style={{
-                                                        marginTop: 6,
-                                                        fontSize: '0.78rem',
-                                                        color: 'var(--slate-600)',
-                                                        fontStyle: 'italic',
-                                                        background: 'var(--slate-50)',
-                                                        padding: '3px 7px',
-                                                        borderRadius: '4px',
-                                                        borderLeft: '2px solid var(--primary-400)',
-                                                    }}
-                                                >
-                                                    "{sub.reason}"
-                                                </div>
-                                            )}
-                                        </td>
-
-                                        {/* Course & Section */}
-                                        <td style={{verticalAlign: 'top', minWidth: 180}}>
-                                            <div style={{fontWeight: 700, color: 'var(--primary-700)'}}>
-                                                {sub.course_code}
-                                            </div>
-                                            <div style={{fontSize: '0.82rem', color: 'var(--slate-700)'}}>
-                                                {sub.course_name}
-                                            </div>
-                                            <div style={{marginTop: 4}}>
-                          <span className="badge badge-neutral" style={{fontSize: '0.72rem'}}>
-                            {sub.section_name}
-                          </span>
-                                            </div>
-                                        </td>
-
-                                        {/* Day & Slot */}
-                                        <td style={{verticalAlign: 'top', minWidth: 140}}>
-                                            <div style={{fontWeight: 700, color: 'var(--slate-800)'}}>
-                                                {DAY_NAMES[sub.day_of_week] || `Day ${sub.day_of_week}`} â€¢
-                                                Period {sub.period}
-                                            </div>
-                                            <div
-                                                style={{
-                                                    fontSize: '0.78rem',
-                                                    color: 'var(--text-muted)',
-                                                    display: 'flex',
-                                                    alignItems: 'center',
-                                                    gap: 4,
-                                                    marginTop: 2,
-                                                }}
-                                            >
-                                                <ClockIcon size={13}/>
-                                                <span>
-                            {sub.starts_at} - {sub.ends_at}
-                          </span>
-                                            </div>
-                                            <div style={{
-                                                fontSize: '0.72rem',
-                                                color: 'var(--text-subtle)',
-                                                marginTop: 4
-                                            }}>
-                                                Deadline: {new Date(sub.deadline).toLocaleTimeString([], {
-                                                hour: '2-digit',
-                                                minute: '2-digit'
-                                            })}
-                                            </div>
-                                        </td>
-
-                                        {/* Candidate Pool & Responses */}
-                                        <td style={{verticalAlign: 'top'}}>
-                                            {sub.candidates.length === 0 ? (
-                                                <span style={{fontSize: '0.82rem', color: 'var(--text-muted)'}}>
-                            No candidates found
-                          </span>
-                                            ) : (
-                                                <div style={{display: 'flex', flexWrap: 'wrap', gap: '6px'}}>
-                                                    {sub.candidates.map((cand) => {
-                                                        const isWinner = sub.assigned_name === cand.faculty_name
-                                                        const isAccepted = cand.response === 'accepted'
-                                                        const isRejected = cand.response === 'rejected'
-
-                                                        let pillBg = 'var(--slate-100)'
-                                                        let pillColor = 'var(--slate-700)'
-                                                        let pillBorder = '1px solid var(--slate-200)'
-
-                                                        if (isWinner) {
-                                                            pillBg = 'var(--emerald-50)'
-                                                            pillColor = 'var(--emerald-800)'
-                                                            pillBorder = '1px solid var(--emerald-300)'
-                                                        } else if (isAccepted) {
-                                                            pillBg = 'var(--sky-50)'
-                                                            pillColor = 'var(--sky-800)'
-                                                            pillBorder = '1px solid var(--sky-200)'
-                                                        } else if (isRejected) {
-                                                            pillBg = 'var(--rose-50)'
-                                                            pillColor = 'var(--rose-700)'
-                                                            pillBorder = '1px solid var(--rose-200)'
-                                                        }
-
-                                                        return (
-                                                            <div
-                                                                key={cand.faculty_id}
-                                                                style={{
-                                                                    display: 'inline-flex',
-                                                                    alignItems: 'center',
-                                                                    gap: 5,
-                                                                    fontSize: '0.78rem',
-                                                                    padding: '3px 8px',
-                                                                    borderRadius: '6px',
-                                                                    backgroundColor: pillBg,
-                                                                    color: pillColor,
-                                                                    border: pillBorder,
-                                                                }}
-                                                                title={`Priority ${cand.priority} | Status: ${cand.response}${
-                                                                    cand.responded_at
-                                                                        ? ` at ${new Date(cand.responded_at).toLocaleTimeString()}`
-                                                                        : ''
-                                                                }`}
-                                                            >
-                                  <span
-                                      style={{
-                                          fontSize: '0.68rem',
-                                          fontWeight: 800,
-                                          padding: '1px 4px',
-                                          borderRadius: '4px',
-                                          backgroundColor: 'rgba(0,0,0,0.06)',
-                                      }}
-                                  >
-                                    P{cand.priority}
-                                  </span>
-                                                                <span style={{fontWeight: isWinner ? 700 : 500}}>
-                                    {cand.faculty_name}
-                                  </span>
-                                                                {isWinner && <CheckCircleIcon size={14}
-                                                                                              style={{color: 'var(--emerald-600)'}}/>}
-                                                                {isAccepted && !isWinner && (
-                                                                    <span style={{
-                                                                        fontSize: '0.7rem',
-                                                                        color: 'var(--sky-600)',
-                                                                        fontWeight: 600
-                                                                    }}>
-                                      (accepted)
-                                    </span>
-                                                                )}
-                                                                {isRejected && <XIcon size={12}
-                                                                                      style={{color: 'var(--rose-500)'}}/>}
-                                                            </div>
-                                                        )
-                                                    })}
-                                                </div>
-                                            )}
-                                        </td>
-                                    </tr>
-                                )
-                            })}
-                            </tbody>
-                        </table>
-                    </div>
-                )}
-            </div>
-
-            {/* Main Workflow Action Cards */}
-            <div style={{marginBottom: '2.5rem'}}>
-                <h2 style={{fontSize: '1.25rem', fontWeight: 800, color: 'var(--slate-900)', marginBottom: '1rem'}}>
-                    Core Operations
-                </h2>
-                <div className="grid-2">
-                    <Link to="/admin/generate" className="action-card">
-                        <div>
-                            <div className="action-card-icon"
-                                 style={{background: 'var(--primary-50)', color: 'var(--primary-600)'}}>
-                                <SparklesIcon size={22}/>
+            <section className="admin-overview-grid">
+                <div className="admin-overview-left">
+                    <section className="card admin-overview-card">
+                        <div className="card-header">
+                            <div>
+                                <h2 className="card-title"><InboxIcon size={18}/>Substitution requests</h2>
+                                <p className="text-muted">Recent requests needing attention or awaiting a response.</p>
                             </div>
-                            <h3 className="action-card-title">
-                                Timetable Generator
-                            </h3>
-                            <p className="action-card-desc">
-                                Execute the Google OR-Tools CP-SAT solver in the Java backend. It applies hard
-                                constraints (zero faculty/room/section clashes) and soft optimizations (load balancing,
-                                gap minimization).
-                            </p>
+                            <Link to="/admin/substitutions" className="btn btn-secondary btn-sm">Manage requests <ArrowRightIcon size={14}/></Link>
                         </div>
-                        <div className="action-card-arrow">
-                            <span>Launch Timetable Generator</span>
-                            <ArrowRightIcon size={16}/>
+                        <div className="admin-request-stats">
+                            <div><strong>{substitutionsLoading ? '…' : requestCounts.open ?? 0}</strong><span>Awaiting response</span></div>
+                            <div><strong>{substitutionsLoading ? '…' : requestCounts.pending_admin ?? 0}</strong><span>Pending Admin</span></div>
+                            <div><strong>{substitutionsLoading ? '…' : requestCounts.assigned ?? 0}</strong><span>Assigned</span></div>
                         </div>
-                    </Link>
+                        {substitutionError && <div className="alert alert-danger">{substitutionError}</div>}
+                        {substitutionsLoading ? <p className="text-muted">Loading requests…</p>
+                            : activeRequests.length === 0 ? <div className="admin-empty-state">No active substitution requests.</div>
+                                : <div className="admin-request-list">
+                                    {activeRequests.slice(0, 4).map((request) => {
+                                        const candidates = request.candidates.filter((candidate) => candidate.currently_eligible).slice(0, 3)
+                                        return <article className="admin-request-item" key={request.id}>
+                                            <div className="admin-request-heading">
+                                                <div>
+                                                    <strong>{request.course_code} · {request.section_name}</strong>
+                                                    <span>{request.requester_name} · {request.lecture_date || 'Date unavailable'} · Period {request.period}</span>
+                                                </div>
+                                                <span className={`badge ${statusClass(request.status)}`}>
+                                                    {request.status === 'pending_admin' ? 'Pending Admin' : request.status}
+                                                </span>
+                                            </div>
+                                            <div className="admin-request-candidates">
+                                                <span className="text-muted">Eligible substitutes:</span>
+                                                {candidates.length
+                                                    ? candidates.map((candidate) => <span className="badge badge-neutral" key={candidate.faculty_id}>
+                                                        P{candidate.priority} · {candidate.faculty_name}
+                                                    </span>)
+                                                    : <span className="text-muted">No current candidate preview</span>}
+                                            </div>
+                                        </article>
+                                    })}
+                                </div>}
+                    </section>
 
-                    <Link to="/admin/versions" className="action-card">
-                        <div>
-                            <div className="action-card-icon"
-                                 style={{background: 'var(--amber-50)', color: 'var(--amber-600)'}}>
-                                <AlertTriangleIcon size={22}/>
+                    <section className="card admin-overview-card admin-conflict-card">
+                        <div className="card-header">
+                            <h2 className="card-title"><AlertTriangleIcon size={18}/>Timetable conflicts</h2>
+                            <Link to="/admin/versions" className="btn btn-secondary btn-sm">Inspect timetable</Link>
+                        </div>
+                        {latestVersion ? <>
+                            <div className="admin-conflict-summary">
+                                <span className={`stat-icon ${reportedConflicts ? 'emerald' : 'amber'}`}>
+                                    {reportedConflicts ? <CheckCircleIcon size={19}/> : <ClockIcon size={19}/>}
+                                </span>
+                                <div>
+                                    <strong>{reportedConflicts
+                                        ? String(latestVersion.violations?.[reportedConflicts])
+                                        : 'Not reported'}</strong>
+                                    <span>{reportedConflicts ? 'Conflicts in latest solver report' : 'Solver report does not include a conflict count'}</span>
+                                </div>
+                                <span className={`badge ${latestVersion.status === 'published' ? 'badge-success' : 'badge-neutral'}`}>
+                                    {latestVersion.status}
+                                </span>
                             </div>
-                            <h3 className="action-card-title">
-                                Conflict Inspector &amp; Publishing
-                            </h3>
-                            <p className="action-card-desc">
-                                Audit generated timetable drafts before release. Inspect total gaps, course day spread,
-                                faculty load balance, and publish the active campus schedule with one click.
-                            </p>
-                        </div>
-                        <div className="action-card-arrow">
-                            <span>Inspect &amp; Manage Versions</span>
-                            <ArrowRightIcon size={16}/>
-                        </div>
-                    </Link>
+                            <p className="text-muted">Review solver metrics and session details in timetable inspection.</p>
+                        </> : <div className="admin-empty-state">Generate a timetable to review solver-reported conflicts and quality metrics.</div>}
+                    </section>
+                </div>
 
-                    <Link to="/admin/data" className="action-card">
-                        <div>
-                            <div className="action-card-icon"
-                                 style={{background: 'var(--sky-50)', color: 'var(--sky-600)'}}>
-                                <BookOpenIcon size={22}/>
+                <div className="admin-overview-right">
+                    <section className="card admin-overview-card admin-generation-card">
+                        <div className="card-header">
+                            <div>
+                                <h2 className="card-title"><CalendarIcon size={18}/>Timetable generation</h2>
+                                <p className="text-muted">Current published schedule and latest draft.</p>
                             </div>
-                            <h3 className="action-card-title">
-                                Curriculum &amp; Resource Manager
-                            </h3>
-                            <p className="action-card-desc">
-                                Full CRUD control over departments, programs, rooms, time slots, courses, section
-                                mappings, and faculty qualification matrices.
-                            </p>
+                            <span className="badge badge-primary">CP-SAT</span>
                         </div>
-                        <div className="action-card-arrow">
-                            <span>Manage Institutional Data</span>
-                            <ArrowRightIcon size={16}/>
-                        </div>
-                    </Link>
-
-                    <Link to="/admin/penalties" className="action-card">
-                        <div>
-                            <div className="action-card-icon"
-                                 style={{background: 'var(--rose-50)', color: 'var(--rose-600)'}}>
-                                <UsersIcon size={22}/>
+                        <div className="admin-version-summary">
+                            <div>
+                                <span className="badge badge-success">Published</span>
+                                <strong>{published ? new Date(published.created_at).toLocaleDateString() : 'No published timetable'}</strong>
+                                {published && <small>{published.published_at
+                                    ? `Published ${new Date(published.published_at).toLocaleString()}`
+                                    : `Created ${new Date(published.created_at).toLocaleString()}`}</small>}
                             </div>
-                            <h3 className="action-card-title">
-                                Substitution &amp; Penalty Audits
-                            </h3>
-                            <p className="action-card-desc">
-                                Track faculty substitution requests, automated candidate ranking logs, timeouts, and
-                                repeated refusal penalties for departmental administration.
-                            </p>
+                            <div>
+                                <span className="badge badge-warning">Latest draft</span>
+                                <strong>{latestDraft ? new Date(latestDraft.created_at).toLocaleDateString() : 'No draft available'}</strong>
+                                {latestDraft && <small>Created {new Date(latestDraft.created_at).toLocaleString()}</small>}
+                            </div>
                         </div>
-                        <div className="action-card-arrow">
-                            <span>View Substitution Analytics</span>
-                            <ArrowRightIcon size={16}/>
+                        <div className="admin-generation-actions">
+                            <Link to="/admin/generate" className="btn btn-primary"><SparklesIcon size={15}/>Generate timetable</Link>
+                            {latestDraft && <button className="btn btn-secondary" type="button" disabled={actionBusy}
+                                onClick={() => void publishDraft()}>
+                                <CheckCircleIcon size={15}/>{actionBusy ? 'Publishing…' : 'Publish latest draft'}
+                            </button>}
+                            <Link to="/admin/versions" className="text-link">View all versions <ArrowRightIcon size={14}/></Link>
                         </div>
-                    </Link>
-                </div>
-            </div>
+                    </section>
 
-            {/* Section Passkey Distribution Manager */}
-            <SectionPasskeyManager/>
-
-            {/* Faculty credentials are created separately from faculty timetable records. */}
-            <FacultyAccountManager/>
-
-            {/* Quick Data Tables Directory */}
-            <div className="card" style={{marginTop: '2rem'}}>
-                <div className="card-header">
-                    <h2 className="card-title">
-                        <BookOpenIcon size={20} style={{color: 'var(--primary-600)'}}/>
-                        <span>Institutional Data Tables</span>
-                    </h2>
-                    <span className="badge badge-primary">{ENTITIES.length} Master Tables</span>
+                    <section className="card admin-overview-card">
+                        <div className="card-header">
+                            <div>
+                                <h2 className="card-title"><LayersIcon size={18}/>Data summary</h2>
+                                <p className="text-muted">Live totals loaded from Admin REST APIs.</p>
+                            </div>
+                            <Link to="/admin/data" className="btn btn-secondary btn-sm">Open Data</Link>
+                        </div>
+                        <div className="admin-compact-stats">
+                            {SUMMARY_ENTITIES.map((item) => <div key={item.key}>
+                                <span>{item.icon}{item.label}</span>
+                                <strong>{loading ? '…' : counts[item.key] ?? '—'}</strong>
+                            </div>)}
+                        </div>
+                        <nav className="admin-quick-links" aria-label="Admin quick links">
+                            <Link to="/admin/data"><BookOpenIcon size={15}/>Data</Link>
+                            <Link to="/admin/access"><LayersIcon size={15}/>Access &amp; Passkeys</Link>
+                            <Link to="/admin/faculty-logins"><UsersIcon size={15}/>Faculty Logins</Link>
+                        </nav>
+                    </section>
                 </div>
-                <div className="grid-4">
-                    {ENTITIES.map((e) => (
-                        <Link
-                            key={e.name}
-                            to={`/admin/data/${e.name}`}
-                            className="btn btn-secondary"
-                            style={{justifyContent: 'space-between', padding: '0.75rem 1rem'}}
-                        >
-                            <span style={{fontWeight: 600}}>{e.label}</span>
-                            <ArrowRightIcon size={14} style={{color: 'var(--text-muted)'}}/>
-                        </Link>
-                    ))}
-                </div>
-            </div>
+            </section>
         </div>
     )
 }
-

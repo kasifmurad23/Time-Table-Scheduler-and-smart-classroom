@@ -1,6 +1,14 @@
 package com.tssc.backend;
 
-import com.tssc.backend.dto.ApiDtos.*;
+import com.tssc.backend.controller.ApiController;
+
+import com.tssc.backend.dto.request.ApiDtos.CandidateState;
+import com.tssc.backend.dto.request.ApiDtos.RankSubstitutesRequest;
+import com.tssc.backend.dto.request.ApiDtos.ResolveSubstitutesRequest;
+import com.tssc.backend.dto.response.PenaltyResponse;
+import com.tssc.backend.dto.response.RankSubstitutesResponse;
+import com.tssc.backend.dto.response.RankedCandidateResponse;
+import com.tssc.backend.dto.response.ResolveSubstitutesResponse;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -10,7 +18,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SubstitutionApiTest {
-    private final ApiController api = new ApiController(null, null);
+    private final ApiController api = new ApiController(null, null, null);
 
     @Test
     void ranksCandidatesByPriorityThenWeeklyLoadAndExcludesBusyAndRequester() {
@@ -19,8 +27,8 @@ class SubstitutionApiTest {
                 List.of("requester", "section-high", "section-low", "course", "busy", "other"),
                 Map.of("section-high", 12, "section-low", 4, "course", 2)));
         assertEquals(List.of("section-low", "section-high", "course", "other"),
-                response.candidates().stream().map(RankedCandidate::facultyId).toList());
-        assertEquals(List.of(1, 1, 2, 3), response.candidates().stream().map(RankedCandidate::priority).toList());
+                response.candidates().stream().map(RankedCandidateResponse::facultyId).toList());
+        assertEquals(List.of(1, 1, 2, 3), response.candidates().stream().map(RankedCandidateResponse::priority).toList());
     }
 
     @Test
@@ -32,6 +40,6 @@ class SubstitutionApiTest {
                 new CandidateState("pending", 3, "pending", null, 1)), false));
         assertTrue(response.shouldResolve());
         assertEquals("winner", response.winnerFacultyId());
-        assertEquals(List.of(new Penalty("reject", "rejected"), new Penalty("pending", "timed_out")), response.penalties());
+        assertEquals(List.of(new PenaltyResponse("reject", "rejected"), new PenaltyResponse("pending", "timed_out")), response.penalties());
     }
 }

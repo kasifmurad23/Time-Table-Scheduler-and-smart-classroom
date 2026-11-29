@@ -5,6 +5,8 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.Table;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 import java.util.Map;
 
@@ -14,7 +16,8 @@ public class SchedulingConstraintEntity extends BaseEntity {
     public SchedulingConstraintEntity() {
     }
 
-    @Column(name = "institution_id")
+    @JdbcTypeCode(SqlTypes.CHAR)
+    @Column(name = "institution_id", length = 36, columnDefinition = "CHAR(36)")
     private String institutionId;
 
     public String getInstitutionId() {

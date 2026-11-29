@@ -1,245 +1,179 @@
-import {useEffect, useState} from 'react'
+import {useEffect, useMemo, useState} from 'react'
 import {api} from '../lib/api'
 import {CheckCircleIcon, KeyIcon, RefreshIcon, UsersIcon} from './Icons'
 
-export interface SectionAccess {
+interface SectionAccess {
     id: string
     name: string
     code: string | null
-    semester: number
-    strength: number
-    batch_count: number
-    passkey: string | null
-    program?: { name: string } | null
+    program_name: string
+    department_name: string
+    academic_year: string
+    semester: number | null
+    strength: number | null
+    batch_count: number | null
+    access_active: boolean
+    passkey_set: boolean
+}
+
+interface IssuedCredential {
+    section_id: string
+    section_name: string
+    section_code: string
+    passkey: string
 }
 
 export default function SectionPasskeyManager() {
     const [sections, setSections] = useState<SectionAccess[]>([])
+    const [issued, setIssued] = useState<Record<string, IssuedCredential>>({})
     const [loading, setLoading] = useState(true)
+    const [busyId, setBusyId] = useState<string | null>(null)
     const [copiedId, setCopiedId] = useState<string | null>(null)
-    const [regeneratingId, setRegeneratingId] = useState<string | null>(null)
     const [search, setSearch] = useState('')
+    const [error, setError] = useState<string | null>(null)
 
     async function loadSections() {
         setLoading(true)
         try {
-            const [data, programs] = await Promise.all([api<any[]>('/api/admin/sections'), api<any[]>('/api/admin/programs')])
-            const programMap = new Map(programs.map(p => [p.id, p.name]))
-            setSections(
-                data.map((d: any) => ({
-                    ...d,
-                    passkey: null,
-                    program: {name: programMap.get(d.program_id) ?? ''},
-                }))
-            )
-        } catch { /* the surrounding dashboard still remains available */
+            setSections(await api<SectionAccess[]>('/api/admin/sections/access'))
+            setError(null)
+        } catch (cause) {
+            setError(cause instanceof Error ? cause.message : 'Could not load section access.')
+        } finally {
+            setLoading(false)
         }
-        setLoading(false)
     }
 
     useEffect(() => {
-        loadSections()
+        void loadSections()
     }, [])
 
-    async function handleCopy(section: SectionAccess) {
-        const textToCopy = `Section: ${section.name} | Code: ${section.code || 'N/A'} | Passkey: ${section.passkey || 'N/A'}`
-        try {
-            await navigator.clipboard.writeText(textToCopy)
-            setCopiedId(section.id)
-            setTimeout(() => setCopiedId(null), 2000)
-        } catch {
-            // fallback
-        }
-    }
+    const filtered = useMemo(() => {
+        const query = search.trim().toLowerCase()
+        if (!query) return sections
+        return sections.filter((section) =>
+            section.name.toLowerCase().includes(query)
+            || (section.code || '').toLowerCase().includes(query)
+            || section.department_name.toLowerCase().includes(query)
+            || section.program_name.toLowerCase().includes(query))
+    }, [sections, search])
 
-    async function handleRegenerate(section: SectionAccess) {
-        const secLetter = section.name.slice(-1).toUpperCase()
-        const randomNum = Math.floor(1000 + Math.random() * 9000)
-        const newPasskey = `${secLetter}-${randomNum}`
-        const defaultCode = section.code || `BTCS27${secLetter}`
-
-        setRegeneratingId(section.id)
-        try {
-            await api(`/api/admin/sections/${section.id}`, {
-                method: 'PUT',
-                body: JSON.stringify({fields: {passkey: newPasskey, code: defaultCode}})
-            })
-        } catch {
-            setRegeneratingId(null);
+    async function issueCredential(section: SectionAccess) {
+        const reset = section.passkey_set
+        if (reset && !window.confirm(`Reset the shared passkey for ${section.name}? The previous passkey will stop working immediately.`))
             return
+        setBusyId(section.id)
+        setError(null)
+        try {
+            const result = await api<IssuedCredential>(
+                `/api/admin/sections/access/${section.id}/${reset ? 'reset' : 'credentials'}`,
+                {method: 'POST'},
+            )
+            setIssued((current) => ({...current, [section.id]: result}))
+            await loadSections()
+        } catch (cause) {
+            setError(cause instanceof Error ? cause.message : 'Could not issue section credentials.')
+        } finally {
+            setBusyId(null)
         }
-
-        setRegeneratingId(null)
-        setSections((prev) => prev.map((s) => (s.id === section.id ? {
-            ...s,
-            passkey: newPasskey,
-            code: defaultCode
-        } : s)))
     }
 
-    const filtered = sections.filter(
-        (s) =>
-            s.name.toLowerCase().includes(search.toLowerCase()) ||
-            (s.code && s.code.toLowerCase().includes(search.toLowerCase()))
-    )
+    async function copyInfo(section: SectionAccess) {
+        const credential = issued[section.id]
+        if (!credential) return
+        try {
+            await navigator.clipboard.writeText(`Section: ${credential.section_name}\nSection Code: ${credential.section_code}\nPasskey: ${credential.passkey}`)
+            setCopiedId(section.id)
+            window.setTimeout(() => setCopiedId(null), 2000)
+        } catch {
+            setError('Could not access the clipboard. Copy the newly issued passkey from the table.')
+        }
+    }
+
+    async function toggleActive(section: SectionAccess) {
+        const nextActive = !section.access_active
+        if (!window.confirm(`${nextActive ? 'Activate' : 'Deactivate'} shared access for ${section.name}?`)) return
+        setBusyId(section.id)
+        setError(null)
+        try {
+            await api(`/api/admin/sections/access/${section.id}/active`, {
+                method: 'PATCH',
+                body: JSON.stringify({active: nextActive}),
+            })
+            await loadSections()
+        } catch (cause) {
+            setError(cause instanceof Error ? cause.message : 'Could not update section access.')
+        } finally {
+            setBusyId(null)
+        }
+    }
 
     return (
         <div className="card" style={{marginTop: '2rem'}}>
-            <div
-                style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    flexWrap: 'wrap',
-                    gap: '1rem',
-                    marginBottom: '1rem',
-                }}
-            >
+            <div style={{display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem', marginBottom: '1rem'}}>
                 <div>
                     <h2 style={{display: 'flex', alignItems: 'center', gap: '0.5rem', margin: 0}}>
                         <KeyIcon size={22} style={{color: 'var(--primary, #3b82f6)'}}/>
                         Section Access &amp; Passkey Manager
                     </h2>
                     <p className="text-muted" style={{margin: '0.25rem 0 0', fontSize: '0.9rem'}}>
-                        Hand these <strong>Section Code + Passkey</strong> credentials offline to Class Coordinators.
-                        Students use them to view timetables without personal accounts.
+                        Each section shares one code and passkey. Newly issued passkeys are shown once and are not retrievable later.
                     </p>
                 </div>
-
-                <div className="section-manager-controls"
-                     style={{display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap'}}>
-                    <input
-                        type="text"
-                        placeholder="Search section or code…"
-                        value={search}
-                        onChange={(e) => setSearch(e.target.value)}
-                        className="input"
-                        style={{width: '220px', minWidth: '160px', padding: '0.4rem 0.75rem', fontSize: '0.875rem'}}
-                    />
-                    <button
-                        onClick={loadSections}
-                        className="btn btn-secondary btn-sm"
-                        disabled={loading}
-                        title="Refresh list"
-                    >
-                        <RefreshIcon size={14} className={loading ? 'spin' : ''}/>
-                        <span>Refresh</span>
+                <div style={{display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap'}}>
+                    <input type="text" placeholder="Search section or program…" value={search}
+                           onChange={(event) => setSearch(event.target.value)} className="input"
+                           style={{width: 220, minWidth: 160, padding: '0.4rem 0.75rem', fontSize: '0.875rem'}}/>
+                    <button onClick={loadSections} className="btn btn-secondary btn-sm" disabled={loading}>
+                        <RefreshIcon size={14} className={loading ? 'spin' : ''}/><span>Refresh</span>
                     </button>
                 </div>
             </div>
-
-            {loading ? (
-                <div style={{padding: '2rem', textAlign: 'center'}} className="text-muted">
-                    Loading section passkeys…
-                </div>
-            ) : filtered.length === 0 ? (
-                <div style={{padding: '2rem', textAlign: 'center'}} className="text-muted">
-                    No sections found.
-                </div>
-            ) : (
-                <div className="table-responsive">
-                    <table className="table" style={{width: '100%', fontSize: '0.9rem'}}>
-                        <thead>
-                        <tr style={{textAlign: 'left', borderBottom: '1px solid var(--border-color, #e2e8f0)'}}>
-                            <th style={{padding: '0.6rem 0.75rem'}}>Section</th>
-                            <th style={{padding: '0.6rem 0.75rem'}}>Student Section Code</th>
-                            <th style={{padding: '0.6rem 0.75rem'}}>Passkey</th>
-                            <th style={{padding: '0.6rem 0.75rem'}}>Program &amp; Sem</th>
-                            <th style={{padding: '0.6rem 0.75rem'}}>Batches</th>
-                            <th style={{padding: '0.6rem 0.75rem', textAlign: 'right'}}>Actions</th>
-                        </tr>
-                        </thead>
-                        <tbody>
-                        {filtered.map((sec) => (
-                            <tr
-                                key={sec.id}
-                                style={{
-                                    borderBottom: '1px solid var(--border-color, #f1f5f9)',
-                                    verticalAlign: 'middle'
-                                }}
-                            >
-                                <td style={{padding: '0.6rem 0.75rem', fontWeight: 600}}>
-                    <span style={{display: 'inline-flex', alignItems: 'center', gap: '0.4rem'}}>
-                      <UsersIcon size={14} className="text-muted"/>
-                        {sec.name}
-                    </span>
-                                </td>
-                                <td style={{padding: '0.6rem 0.75rem'}}>
-                                    <code
-                                        style={{
-                                            background: 'var(--code-bg, #eff6ff)',
-                                            color: 'var(--primary, #1d4ed8)',
-                                            padding: '0.2rem 0.45rem',
-                                            borderRadius: '4px',
-                                            fontWeight: 600,
-                                            letterSpacing: '0.04em',
-                                        }}
-                                    >
-                                        {sec.code || `BTCS27${sec.name.slice(-1).toUpperCase()}`}
-                                    </code>
-                                </td>
-                                <td style={{padding: '0.6rem 0.75rem'}}>
-                                    <code
-                                        style={{
-                                            background: 'var(--code-bg, #f8fafc)',
-                                            color: '#0f172a',
-                                            padding: '0.2rem 0.5rem',
-                                            borderRadius: '4px',
-                                            border: '1px solid var(--border-color, #cbd5e1)',
-                                            fontWeight: 700,
-                                            letterSpacing: '0.06em',
-                                        }}
-                                    >
-                                        {sec.passkey || 'NOT SET'}
-                                    </code>
-                                </td>
-                                <td style={{padding: '0.6rem 0.75rem'}} className="text-muted">
-                                    {sec.program?.name || 'B.Tech CSE'} (Sem {sec.semester})
-                                </td>
-                                <td style={{padding: '0.6rem 0.75rem'}}>
-                    <span className="badge" style={{background: '#f1f5f9', color: '#475569'}}>
-                      {sec.batch_count} {sec.batch_count > 1 ? 'Batches' : 'Batch'}
-                    </span>
-                                </td>
-                                <td style={{padding: '0.6rem 0.75rem', textAlign: 'right'}}>
-                                    <div style={{display: 'inline-flex', gap: '0.4rem'}}>
-                                        <button
-                                            onClick={() => handleCopy(sec)}
-                                            className="btn btn-secondary btn-sm"
-                                            style={{fontSize: '0.8rem', padding: '0.25rem 0.5rem'}}
-                                            title="Copy Section Details"
-                                        >
-                                            {copiedId === sec.id ? (
-                                                <>
-                                                    <CheckCircleIcon size={13} style={{color: '#16a34a'}}/>
-                                                    <span>Copied</span>
-                                                </>
-                                            ) : (
-                                                <span>Copy Info</span>
-                                            )}
-                                        </button>
-                                        <button
-                                            onClick={() => handleRegenerate(sec)}
-                                            disabled={regeneratingId === sec.id}
-                                            className="btn btn-secondary btn-sm"
-                                            style={{fontSize: '0.8rem', padding: '0.25rem 0.5rem'}}
-                                            title="Regenerate Passkey"
-                                        >
-                                            <RefreshIcon
-                                                size={12}
-                                                className={regeneratingId === sec.id ? 'spin' : ''}
-                                            />
-                                            <span>Reset</span>
-                                        </button>
-                                    </div>
-                                </td>
-                            </tr>
-                        ))}
-                        </tbody>
-                    </table>
-                </div>
-            )}
+            {error && <div className="alert alert-danger" role="alert">{error}</div>}
+            {loading ? <div className="text-muted" style={{padding: '2rem', textAlign: 'center'}}>Loading sections…</div>
+                : filtered.length === 0 ? <div className="text-muted" style={{padding: '2rem', textAlign: 'center'}}>No sections found.</div>
+                    : <div className="table-responsive">
+                        <table className="table" style={{width: '100%', fontSize: '0.9rem'}}>
+                            <thead><tr style={{textAlign: 'left'}}>
+                                <th>Section</th><th>Student Section Code</th><th>Passkey</th>
+                                <th>Program &amp; Semester</th><th>Batches</th><th>Actions</th>
+                            </tr></thead>
+                            <tbody>{filtered.map((section) => {
+                                const credential = issued[section.id]
+                                return <tr key={section.id} style={{verticalAlign: 'middle'}}>
+                                    <td style={{fontWeight: 600}}>
+                                        <span style={{display: 'inline-flex', alignItems: 'center', gap: '0.4rem'}}>
+                                            <UsersIcon size={14} className="text-muted"/>{section.name}
+                                        </span>
+                                        <small className="text-muted" style={{display: 'block'}}>
+                                            {section.department_name} · {section.academic_year} · {section.access_active ? 'Active' : 'Inactive'}
+                                        </small>
+                                    </td>
+                                    <td><code>{credential?.section_code || section.code || 'Not issued'}</code></td>
+                                    <td><code>{credential?.passkey || (section.passkey_set ? 'Set — hidden' : 'Not set')}</code></td>
+                                    <td>{section.program_name || '—'} (Sem {section.semester ?? '—'})</td>
+                                    <td>{section.batch_count ?? 0}</td>
+                                    <td>
+                                        <div style={{display: 'inline-flex', flexWrap: 'wrap', gap: '0.4rem'}}>
+                                            <button onClick={() => void copyInfo(section)} disabled={!credential}
+                                                    className="btn btn-secondary btn-sm" title="Copy newly issued credentials">
+                                                {copiedId === section.id ? <><CheckCircleIcon size={13}/><span>Copied</span></> : <span>Copy Info</span>}
+                                            </button>
+                                            <button onClick={() => void issueCredential(section)} disabled={busyId === section.id}
+                                                    className="btn btn-secondary btn-sm">
+                                                <RefreshIcon size={12} className={busyId === section.id ? 'spin' : ''}/>
+                                                <span>{busyId === section.id ? 'Working…' : section.passkey_set ? 'Reset' : 'Generate'}</span>
+                                            </button>
+                                            <button onClick={() => void toggleActive(section)} disabled={busyId === section.id}
+                                                    className="btn btn-secondary btn-sm">
+                                                {section.access_active ? 'Deactivate' : 'Activate'}
+                                            </button>
+                                        </div>
+                                    </td>
+                                </tr>
+                            })}</tbody>
+                        </table>
+                    </div>}
         </div>
     )
 }
-

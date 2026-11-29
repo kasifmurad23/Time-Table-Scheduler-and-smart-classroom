@@ -1,0 +1,2 @@
+ALTER TABLE sections
+    MODIFY COLUMN passkey_hash VARCHAR(100) NULL;

@@ -22,6 +22,7 @@ interface Version {
 export default function InspectPage() {
     const [versions, setVersions] = useState<Version[]>([])
     const [selected, setSelected] = useState<Version | null>(null)
+    const [facultyNames, setFacultyNames] = useState<Record<string, string>>({})
     const [error, setError] = useState<string | null>(null)
     const [busy, setBusy] = useState(false)
     const [successMsg, setSuccessMsg] = useState<string | null>(null)
@@ -37,22 +38,35 @@ export default function InspectPage() {
         } catch (error) {
             setError(error instanceof Error ? error.message : String(error))
         }
+        try {
+            const faculty = await api<{ id: string; name: string }[]>('/api/admin/faculty')
+            setFacultyNames(Object.fromEntries(faculty.map((member) => [member.id, member.name])))
+        } catch (error) {
+            setError(error instanceof Error ? `Could not load faculty names: ${error.message}` : String(error))
+        }
     }
 
     useEffect(() => {
         load()
     }, [])
 
-    async function setStatus(version: Version, status: 'published' | 'draft') {
+    async function setStatus(version: Version, status: 'published' | 'draft' | 'archived') {
+        if (status === 'archived' && !window.confirm('Archive this draft? It will remain in timetable history.')) return
         setBusy(true)
         setError(null)
         setSuccessMsg(null)
         try {
-            await api(`/api/admin/timetables/${version.id}`, {method: 'PATCH', body: JSON.stringify({status})})
+            if (status === 'archived') {
+                await api(`/api/admin/timetables/${version.id}/archive`, {method: 'POST'})
+            } else {
+                await api(`/api/admin/timetables/${version.id}`, {method: 'PATCH', body: JSON.stringify({status})})
+            }
             setSuccessMsg(
                 status === 'published'
                     ? 'Version is now officially published! Faculty and students can now view their schedules.'
-                    : 'Version has been reverted to draft status.',
+                    : status === 'archived'
+                        ? 'Draft archived and preserved in timetable history.'
+                        : 'Version has been reverted to draft status.',
             )
             await load()
         } catch (err) {
@@ -94,7 +108,7 @@ export default function InspectPage() {
                 </div>
             )}
 
-            <div style={{
+            <div className="version-inspector-layout" style={{
                 display: 'grid',
                 gridTemplateColumns: 'minmax(280px, 340px) 1fr',
                 gap: '1.5rem',
@@ -242,6 +256,16 @@ export default function InspectPage() {
                                             <span>{busy ? 'Unpublishing…' : 'Revert to Draft'}</span>
                                         </button>
                                     )}
+                                    {selected.status === 'draft' && (
+                                        <button
+                                            disabled={busy}
+                                            onClick={() => setStatus(selected, 'archived')}
+                                            className="btn btn-secondary"
+                                        >
+                                            <LayersIcon size={16}/>
+                                            <span>{busy ? 'Archiving…' : 'Archive Draft'}</span>
+                                        </button>
+                                    )}
                                 </div>
                             </div>
                         </div>
@@ -320,8 +344,8 @@ export default function InspectPage() {
                                                 justifyContent: 'space-between',
                                             }}
                                         >
-                      <span className="font-mono text-sm" style={{fontWeight: 600, color: 'var(--slate-700)'}}>
-                        {id.length > 12 ? `${id.slice(0, 8)}…` : id}
+                      <span className="text-sm" style={{fontWeight: 600, color: 'var(--slate-700)'}}>
+                        {facultyNames[id] ?? 'Faculty member'}
                       </span>
                                             <span className="badge badge-primary" style={{fontWeight: 700}}>
                         {load} periods/wk

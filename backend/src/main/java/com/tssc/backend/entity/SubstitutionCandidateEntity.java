@@ -3,6 +3,8 @@ package com.tssc.backend.entity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Table;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 import java.time.LocalDateTime;
 
@@ -12,7 +14,8 @@ public class SubstitutionCandidateEntity extends BaseEntity {
     public SubstitutionCandidateEntity() {
     }
 
-    @Column(name = "request_id")
+    @JdbcTypeCode(SqlTypes.CHAR)
+    @Column(name = "request_id", length = 36, columnDefinition = "CHAR(36)")
     private String requestId;
 
     public String getRequestId() {
@@ -23,7 +26,8 @@ public class SubstitutionCandidateEntity extends BaseEntity {
         requestId = v;
     }
 
-    @Column(name = "faculty_id")
+    @JdbcTypeCode(SqlTypes.CHAR)
+    @Column(name = "faculty_id", length = 36, columnDefinition = "CHAR(36)")
     private String facultyId;
 
     public String getFacultyId() {

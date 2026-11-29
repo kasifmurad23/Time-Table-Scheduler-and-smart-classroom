@@ -3,6 +3,8 @@ package com.tssc.backend.entity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Table;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 import java.time.LocalDateTime;
 
@@ -12,7 +14,8 @@ public class SectionEntity extends BaseEntity {
     public SectionEntity() {
     }
 
-    @Column(name = "program_id")
+    @JdbcTypeCode(SqlTypes.CHAR)
+    @Column(name = "program_id", length = 36, columnDefinition = "CHAR(36)")
     private String programId;
 
     public String getProgramId() {
@@ -89,6 +92,40 @@ public class SectionEntity extends BaseEntity {
         batchCount = v;
     }
 
+    @JdbcTypeCode(SqlTypes.CHAR)
+    @Column(name = "student_batch_id", length = 36, columnDefinition = "CHAR(36)")
+    private String studentBatchId;
+
+    public String getStudentBatchId() {
+        return studentBatchId;
+    }
+
+    public void setStudentBatchId(String value) {
+        studentBatchId = value;
+    }
+
+    @Column(name = "shift", nullable = false)
+    private String shift = "FIRST";
+
+    public String getShift() {
+        return shift;
+    }
+
+    public void setShift(String value) {
+        shift = value;
+    }
+
+    @Column(name = "access_active", nullable = false)
+    private boolean accessActive = true;
+
+    public boolean isAccessActive() {
+        return accessActive;
+    }
+
+    public void setAccessActive(boolean v) {
+        accessActive = v;
+    }
+
     @Column(name = "created_at")
     private LocalDateTime createdAt;
 
@@ -100,5 +137,3 @@ public class SectionEntity extends BaseEntity {
         createdAt = v;
     }
 }
-
-

@@ -3,10 +3,11 @@ import {api} from '../lib/api'
 import {useAuth} from '../lib/auth'
 import WeeklyGrid, {GridEntry, IncomingRequestInfo} from '../components/WeeklyGrid'
 import SubstitutionInbox from '../components/SubstitutionInbox'
+import PasswordSecuritySection from '../components/PasswordSecuritySection'
 import {
-    BYPASS_DAY_OF_POLICY,
     createSubstitutionRequest,
-    getLectureTemporalStatus,
+    getLocalDateString,
+    getNextLectureDate,
     SessionInfo,
     sweepAllExpiredRequests,
     tryFinaliseRequest,
@@ -38,8 +39,9 @@ interface Row {
 interface DispatchedSub {
     id: string
     timetable_entry_id: string
-    status: 'open' | 'assigned' | 'unfilled' | 'expired'
+    status: 'open' | 'assigned' | 'unfilled' | 'expired' | 'pending_admin'
     assigned_name?: string | null
+    lecture_date: string | null
 }
 
 interface CoveringSub {
@@ -55,6 +57,14 @@ interface CoveringSub {
     requester_name: string
 }
 
+interface AvailabilityCandidate {
+    faculty_id: string
+    name: string
+    department_name: string
+    priority: number
+    weekly_load: number
+}
+
 const DAYS = ['', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
 
 export default function FacultyView() {
@@ -67,9 +77,15 @@ export default function FacultyView() {
     const [notice, setNotice] = useState<string | null>(null)
     const [busy, setBusy] = useState<string | null>(null)
     const [busyIncomingId, setBusyIncomingId] = useState<string | null>(null)
-    const [activeTab, setActiveTab] = useState<'schedule' | 'request' | 'inbox'>('schedule')
+    const [activeTab, setActiveTab] = useState<'schedule' | 'request' | 'inbox' | 'security'>('schedule')
     const [requestModalSession, setRequestModalSession] = useState<Row | null>(null)
     const [requestReason, setRequestReason] = useState('')
+    const [requestLectureDate, setRequestLectureDate] = useState('')
+    const [availabilityCandidates, setAvailabilityCandidates] = useState<AvailabilityCandidate[]>([])
+    const [availabilityLoading, setAvailabilityLoading] = useState(false)
+    const [availabilityError, setAvailabilityError] = useState<string | null>(null)
+    const [candidateSearch, setCandidateSearch] = useState('')
+    const [candidateDepartment, setCandidateDepartment] = useState('')
 
     const loadData = useCallback(async () => {
         if (!profile?.faculty_id) return
@@ -92,12 +108,14 @@ export default function FacultyView() {
 
             const subMap = new Map<string, DispatchedSub>()
             for (const s of mySubs) {
-                if (s.timetable_entry_id) {
+                if (s.timetable_entry_id && !subMap.has(s.timetable_entry_id)
+                    && (!s.lecture_date || s.lecture_date >= getLocalDateString())) {
                     subMap.set(s.timetable_entry_id, {
                         id: s.id,
                         timetable_entry_id: s.timetable_entry_id,
                         status: s.status,
                         assigned_name: s.assigned_name ?? null,
+                        lecture_date: s.lecture_date ?? null,
                     })
                 }
             }
@@ -122,9 +140,36 @@ export default function FacultyView() {
         return () => clearInterval(interval)
     }, [loadData])
 
+    useEffect(() => {
+        if (!requestModalSession || !requestLectureDate) {
+            setAvailabilityCandidates([])
+            return
+        }
+        let cancelled = false
+        setAvailabilityLoading(true)
+        setAvailabilityError(null)
+        const query = new URLSearchParams({
+            entryId: requestModalSession.id,
+            lectureDate: requestLectureDate,
+        })
+        api<AvailabilityCandidate[]>(`/api/faculty/availability?${query}`)
+            .then((candidates) => {
+                if (!cancelled) setAvailabilityCandidates(candidates)
+            })
+            .catch((err) => {
+                if (!cancelled) setAvailabilityError(err instanceof Error ? err.message : String(err))
+            })
+            .finally(() => {
+                if (!cancelled) setAvailabilityLoading(false)
+            })
+        return () => {
+            cancelled = true
+        }
+    }, [requestModalSession, requestLectureDate])
+
     async function handleConfirmRequest(e: React.FormEvent) {
         e.preventDefault()
-        if (!profile?.faculty_id || !requestModalSession || !requestModalSession.time_slots) return
+        if (!profile?.faculty_id || !requestModalSession || !requestModalSession.time_slots || !requestLectureDate) return
 
         setBusy(requestModalSession.id)
         setError(null)
@@ -132,18 +177,14 @@ export default function FacultyView() {
         try {
             const session: SessionInfo = {
                 entryId: requestModalSession.id,
-                sectionId: requestModalSession.section_id,
-                courseId: requestModalSession.course_id,
-                timeSlotId: requestModalSession.time_slot_id,
                 dayOfWeek: requestModalSession.time_slots.day_of_week,
                 startsAt: requestModalSession.time_slots.starts_at,
             }
-            await createSubstitutionRequest(session, profile.faculty_id, requestReason.trim() || undefined)
-            setNotice(
-                `Coverage request for ${requestModalSession.courses?.code} dispatched to qualified, free faculty colleagues.`,
-            )
+            await createSubstitutionRequest(session, requestLectureDate, requestReason.trim() || undefined)
+            setNotice(`Coverage request for ${requestModalSession.courses?.code} sent for ${requestLectureDate}.`)
             setRequestModalSession(null)
             setRequestReason('')
+            setRequestLectureDate('')
             await loadData()
         } catch (err) {
             setError(err instanceof Error ? err.message : String(err))
@@ -172,7 +213,7 @@ export default function FacultyView() {
             })
 
             await tryFinaliseRequest(requestId)
-            setNotice('Substitution accepted! The session is now officially added to your teaching schedule.')
+            setNotice('Your response was recorded. Assignment will be finalized after the remaining candidates respond or the deadline passes.')
             await loadData()
         } catch (err) {
             setError(err instanceof Error ? err.message : String(err))
@@ -199,12 +240,25 @@ export default function FacultyView() {
         }
     }
 
+    function openRequestModal(found: Row) {
+        if (!found.time_slots) return
+        setRequestModalSession(found)
+        setRequestReason('')
+        setCandidateSearch('')
+        setCandidateDepartment('')
+        let nextDate = getNextLectureDate(found.time_slots.day_of_week, found.time_slots.starts_at)
+        const previous = dispatchedSubs.get(found.id)
+        if (previous?.status === 'assigned' && previous.lecture_date === nextDate) {
+            const followingWeek = new Date(`${nextDate}T00:00:00`)
+            followingWeek.setDate(followingWeek.getDate() + 7)
+            nextDate = getLocalDateString(followingWeek)
+        }
+        setRequestLectureDate(nextDate)
+    }
+
     function handleOpenRequestModal(entry: GridEntry) {
         const found = rows.find((r) => r.id === entry.id)
-        if (found) {
-            setRequestModalSession(found)
-            setRequestReason('')
-        }
+        if (found) openRequestModal(found)
     }
 
     // 1. Convert own teaching sessions to grid entries
@@ -249,6 +303,11 @@ export default function FacultyView() {
     }))
 
     const allGridEntries = [...ownGridEntries, ...coveringGridEntries]
+    const availableDepartments = [...new Set(availabilityCandidates.map((candidate) => candidate.department_name))]
+        .sort((a, b) => a.localeCompare(b))
+    const filteredAvailabilityCandidates = availabilityCandidates.filter((candidate) =>
+        (!candidateSearch.trim() || candidate.name.toLowerCase().includes(candidateSearch.trim().toLowerCase()))
+        && (!candidateDepartment || candidate.department_name === candidateDepartment))
 
     return (
         <div>
@@ -314,6 +373,12 @@ export default function FacultyView() {
                 >
                     <InboxIcon size={16}/>
                     <span>Coverage Inbox {incomingRequests.length > 0 && `(${incomingRequests.length})`}</span>
+                </button>
+                <button
+                    className={`tab-btn ${activeTab === 'security' ? 'active' : ''}`}
+                    onClick={() => setActiveTab('security')}
+                >
+                    <span>Password &amp; Security</span>
                 </button>
             </div>
 
@@ -462,49 +527,9 @@ export default function FacultyView() {
                             </div>
                         </div>
 
-                        {BYPASS_DAY_OF_POLICY ? (
-                            <div
-                                style={{
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    gap: 8,
-                                    padding: '0.65rem 0.9rem',
-                                    backgroundColor: '#FEF3C7',
-                                    color: '#92400E',
-                                    border: '1px solid #F59E0B',
-                                    borderRadius: 'var(--radius-md)',
-                                    fontSize: '0.84rem',
-                                    marginTop: '0.5rem',
-                                }}
-                            >
-                                <AlertCircleIcon size={17} style={{color: '#D97706', flexShrink: 0}}/>
-                                <span>
-                  <strong>🧪 Testing Mode Active:</strong> Day-of policy is currently{' '}
-                                    <strong>TURNED OFF</strong>. You can request coverage for <strong>any lecture session</strong> across the entire week regardless of scheduled day or time.
-                </span>
-                            </div>
-                        ) : (
-                            <div
-                                style={{
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    gap: 8,
-                                    padding: '0.65rem 0.9rem',
-                                    backgroundColor: 'var(--sky-50)',
-                                    color: 'var(--sky-900)',
-                                    border: '1px solid var(--sky-200)',
-                                    borderRadius: 'var(--radius-md)',
-                                    fontSize: '0.84rem',
-                                    marginTop: '0.5rem',
-                                }}
-                            >
-                                <AlertCircleIcon size={17} style={{color: 'var(--sky-600)', flexShrink: 0}}/>
-                                <span>
-                  <strong>Day-of Policy:</strong> Per institutional regulations, substitution requests can{' '}
-                                    <strong>only be dispatched on the exact day of the lecture</strong> before it commences.
-                </span>
-                            </div>
-                        )}
+                        <div className="alert alert-info" style={{marginTop: '0.5rem'}}>
+                            Choose a future occurrence of the scheduled lecture. The backend checks the date, slot, and eligible faculty.
+                        </div>
                     </div>
 
                     <div style={{
@@ -513,12 +538,9 @@ export default function FacultyView() {
                         gap: '1rem'
                     }}>
                         {rows.map((r) => {
-                            const status = r.time_slots
-                                ? getLectureTemporalStatus(r.time_slots.day_of_week, r.time_slots.starts_at)
-                                : {isToday: false, isPast: true, reasonMessage: 'No slot data'}
-
-                            const canRequest = status.isToday && !status.isPast
+                            const canRequest = Boolean(r.time_slots)
                             const existingSub = dispatchedSubs.get(r.id)
+                            const requestActive = existingSub?.status === 'open' || existingSub?.status === 'pending_admin'
 
                             return (
                                 <div
@@ -528,7 +550,7 @@ export default function FacultyView() {
                                         display: 'flex',
                                         flexDirection: 'column',
                                         justifyContent: 'space-between',
-                                        opacity: canRequest && !existingSub ? 1 : 0.85,
+                                        opacity: canRequest && !requestActive ? 1 : 0.85,
                                         borderLeft: existingSub
                                             ? existingSub.status === 'assigned'
                                                 ? '4px solid #16a34a'
@@ -547,7 +569,7 @@ export default function FacultyView() {
                                             justifyContent: 'space-between',
                                             marginBottom: '0.5rem'
                                         }}>
-                      <span className={`badge ${status.isToday ? 'badge-primary' : 'badge-neutral'}`}>
+                      <span className="badge badge-neutral">
                         {DAYS[r.time_slots?.day_of_week ?? 0]} · Period {r.time_slots?.period}
                       </span>
                                             {existingSub ? (
@@ -559,38 +581,30 @@ export default function FacultyView() {
                                                         backgroundColor:
                                                             existingSub.status === 'assigned'
                                                                 ? '#dcfce7'
-                                                                : existingSub.status === 'open'
+                                                                : existingSub.status === 'open' || existingSub.status === 'pending_admin'
                                                                     ? '#fef08a'
                                                                     : '#fee2e2',
                                                         color:
                                                             existingSub.status === 'assigned'
                                                                 ? '#15803d'
-                                                                : existingSub.status === 'open'
+                                                                : existingSub.status === 'open' || existingSub.status === 'pending_admin'
                                                                     ? '#854d0e'
                                                                     : '#b91c1c',
                                                     }}
                                                 >
                           {existingSub.status === 'assigned'
-                              ? `Covered by ${existingSub.assigned_name ?? 'Colleague'}`
+                              ? existingSub.lecture_date
+                                  ? `Covered on ${existingSub.lecture_date}`
+                                  : `Covered by ${existingSub.assigned_name ?? 'Colleague'}`
                               : existingSub.status === 'open'
                                   ? 'Request Pending'
-                                  : 'Unfilled'}
-                        </span>
-                                            ) : BYPASS_DAY_OF_POLICY ? (
-                                                <span className="badge badge-success" style={{fontSize: '0.7rem'}}>
-                          Ready to Request
-                        </span>
-                                            ) : status.isToday && !status.isPast ? (
-                                                <span className="badge badge-success" style={{fontSize: '0.7rem'}}>
-                          Today's Lecture
-                        </span>
-                                            ) : status.isPast && status.isToday ? (
-                                                <span className="badge badge-danger" style={{fontSize: '0.7rem'}}>
-                          Already Passed
+                                  : existingSub.status === 'pending_admin'
+                                      ? 'Awaiting Admin assignment'
+                                          : 'Unfilled'}
                         </span>
                                             ) : (
                                                 <span className="badge badge-neutral" style={{fontSize: '0.7rem'}}>
-                          Future / Other Day
+                          Upcoming lecture
                         </span>
                                             )}
                                         </div>
@@ -628,37 +642,21 @@ export default function FacultyView() {
                                     </div>
 
                                     <div>
-                                        {!existingSub && !canRequest && status.reasonMessage && (
-                                            <div
-                                                style={{
-                                                    fontSize: '0.74rem',
-                                                    color: 'var(--text-muted)',
-                                                    marginBottom: '0.5rem',
-                                                    display: 'flex',
-                                                    alignItems: 'center',
-                                                    gap: 4,
-                                                }}
-                                            >
-                                                <ClockIcon size={12}/>
-                                                <span>{status.reasonMessage}</span>
-                                            </div>
-                                        )}
                                         <button
-                                            onClick={() => {
-                                                setRequestModalSession(r)
-                                                setRequestReason('')
-                                            }}
-                                            disabled={Boolean(existingSub) || !canRequest}
-                                            className={`btn ${!existingSub && canRequest ? 'btn-primary' : 'btn-secondary'} btn-sm`}
+                                            onClick={() => openRequestModal(r)}
+                                            disabled={Boolean(requestActive) || !canRequest}
+                                            className={`btn ${!requestActive && canRequest ? 'btn-primary' : 'btn-secondary'} btn-sm`}
                                             style={{width: '100%'}}
                                         >
                                             <UsersIcon size={14}/>
                                             <span>
-                        {existingSub
-                            ? `Substitution ${existingSub.status}`
+                        {requestActive
+                            ? existingSub?.status === 'pending_admin' ? 'Awaiting Admin assignment' : 'Substitution request pending'
+                            : existingSub?.status === 'assigned'
+                            ? 'Request another date'
                             : canRequest
-                                ? 'Request Substitute'
-                                : 'Unavailable (Day-Of Only)'}
+                            ? 'Request Substitute'
+                            : 'No scheduled slot'}
                       </span>
                                         </button>
                                     </div>
@@ -682,6 +680,7 @@ export default function FacultyView() {
                     {profile?.faculty_id && <SubstitutionInbox facultyId={profile.faculty_id}/>}
                 </div>
             )}
+            {activeTab === 'security' && <PasswordSecuritySection/>}
 
             {/* Substitution Request Modal Dialog */}
             {requestModalSession && (
@@ -739,6 +738,63 @@ export default function FacultyView() {
 
                         <form onSubmit={handleConfirmRequest}>
                             <div className="form-group">
+                                <label className="form-label" htmlFor="lecture-date">Lecture date</label>
+                                <input
+                                    id="lecture-date"
+                                    type="date"
+                                    className="input"
+                                    min={getLocalDateString()}
+                                    required
+                                    value={requestLectureDate}
+                                    onChange={(event) => setRequestLectureDate(event.target.value)}
+                                />
+                                <small className="text-muted">
+                                    Select a future {DAYS[requestModalSession.time_slots?.day_of_week ?? 0]} occurrence. Responses close before the lecture starts.
+                                </small>
+                            </div>
+                            <div className="form-group">
+                                <span className="form-label">Eligible and available faculty</span>
+                                {availabilityLoading ? (
+                                    <p className="text-muted">Checking qualifications and timetable availability…</p>
+                                ) : availabilityError ? (
+                                    <div className="alert alert-danger">{availabilityError}</div>
+                                ) : availabilityCandidates.length ? (
+                                    <>
+                                    <div style={{display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '0.55rem', marginBottom: '0.65rem'}}>
+                                        <label className="form-group" style={{margin: 0}}>
+                                            <span className="form-label">Search eligible faculty</span>
+                                            <input className="input" type="search" value={candidateSearch}
+                                                   onChange={(event) => setCandidateSearch(event.target.value)}
+                                                   placeholder="Search by name"/>
+                                        </label>
+                                        <label className="form-group" style={{margin: 0}}>
+                                            <span className="form-label">Department</span>
+                                            <select className="select" value={candidateDepartment}
+                                                    onChange={(event) => setCandidateDepartment(event.target.value)}>
+                                                <option value="">All departments</option>
+                                                {availableDepartments.map((department) =>
+                                                    <option key={department} value={department}>{department}</option>)}
+                                            </select>
+                                        </label>
+                                    </div>
+                                    <div className="candidate-pool-scroll" style={{display: 'grid', gap: '0.4rem'}}>
+                                        {filteredAvailabilityCandidates.map((candidate) => (
+                                            <div key={candidate.faculty_id} className="meta-chip"
+                                                 style={{justifyContent: 'space-between', padding: '0.5rem 0.65rem'}}>
+                                                <span>{candidate.name} · {candidate.department_name} · P{candidate.priority}</span>
+                                                <span className="text-muted">Load {candidate.weekly_load}</span>
+                                            </div>
+                                        ))}
+                                        {filteredAvailabilityCandidates.length === 0 && (
+                                            <p className="text-muted">No eligible faculty match these filters.</p>
+                                        )}
+                                    </div>
+                                    </>
+                                ) : (
+                                    <p className="text-muted">No eligible colleagues are currently available for this lecture date.</p>
+                                )}
+                            </div>
+                            <div className="form-group">
                                 <label className="form-label" htmlFor="reason">
                                     Reason for absence / coverage request (optional)
                                 </label>
@@ -769,7 +825,7 @@ export default function FacultyView() {
                                 </button>
                                 <button
                                     type="submit"
-                                    disabled={Boolean(busy)}
+                                    disabled={Boolean(busy) || availabilityLoading || availabilityCandidates.length === 0 || Boolean(availabilityError)}
                                     className="btn btn-primary"
                                 >
                                     <UsersIcon size={16}/>

@@ -1,5 +1,6 @@
 package com.tssc.backend.exception;
 
+import com.tssc.backend.dto.response.ApiErrorResponse;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
@@ -11,6 +12,7 @@ import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Instant;
 import java.util.LinkedHashMap;
@@ -19,10 +21,6 @@ import java.util.NoSuchElementException;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
-    public record ApiErrorResponse(Instant timestamp, int status, String error, String code, String message,
-                                   String path, Map<String, String> validationErrors) {
-    }
-
     private ResponseEntity<ApiErrorResponse> error(HttpStatus status, String code, String message, HttpServletRequest req, Map<String, String> fields) {
         return ResponseEntity.status(status).body(new ApiErrorResponse(Instant.now(), status.value(), status.getReasonPhrase(), code, message, req.getRequestURI(), fields));
     }
@@ -58,6 +56,18 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(NoSuchElementException.class)
     public ResponseEntity<ApiErrorResponse> missing(NoSuchElementException ex, HttpServletRequest req) {
         return error(HttpStatus.NOT_FOUND, "not_found", "The requested resource was not found.", req, Map.of());
+    }
+
+    @ExceptionHandler(ResponseStatusException.class)
+    public ResponseEntity<ApiErrorResponse> requestRejected(ResponseStatusException ex, HttpServletRequest req) {
+        HttpStatus status = HttpStatus.valueOf(ex.getStatusCode().value());
+        String message = ex.getReason() == null ? status.getReasonPhrase() : ex.getReason();
+        return error(status, "request_rejected", message, req, Map.of());
+    }
+
+    @ExceptionHandler(IllegalStateException.class)
+    public ResponseEntity<ApiErrorResponse> invalidState(IllegalStateException ex, HttpServletRequest req) {
+        return error(HttpStatus.CONFLICT, "invalid_state", ex.getMessage(), req, Map.of());
     }
 
     @ExceptionHandler(Exception.class)
